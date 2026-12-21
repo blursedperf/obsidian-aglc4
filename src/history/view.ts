@@ -235,7 +235,7 @@ export class HistoryView extends ItemView {
 		if (gen !== this.generation) return;
 
 		// Keep the keyboard in the list when it is drawn again.
-		const hadFocus = this.listEl.contains(document.activeElement);
+		const hadFocus = this.listEl.contains(activeDocument.activeElement);
 		this.versions = versions;
 		this.titleEl.setText(versions.length === 1 ? '1 version' : `${versions.length} versions`);
 		this.listEl.empty();

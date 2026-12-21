@@ -133,7 +133,7 @@ export async function pagePicture(app: App, path: string): Promise<PagePicture |
 		let type: PagePicture['type'] = ext === 'jpg' || ext === 'jpeg' ? 'jpg' : ext === 'gif' ? 'gif' : 'png';
 		if (!['png', 'jpg', 'jpeg', 'gif'].includes(ext)) {
 			// WebP, SVG, BMP and the rest: drawn again as PNG, which Word and every browser read.
-			const canvas = document.createElement('canvas');
+			const canvas = createEl('canvas');
 			canvas.width = bitmap.width;
 			canvas.height = bitmap.height;
 			canvas.getContext('2d')!.drawImage(bitmap, 0, 0);

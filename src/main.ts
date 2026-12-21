@@ -581,7 +581,7 @@ export default class Aglc4Plugin extends Plugin {
 	private updatePreviewButton() {
 		const btn = this.previewBtn;
 		if (!btn) return;
-		const view = this.app.workspace.activeLeaf?.view;
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView) ?? this.app.workspace.getActiveViewOfType(PagePreviewView);
 		const open = this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW).length > 0;
 		const show = (view instanceof MarkdownView && this.enabledFor(view.file)) || (open && view instanceof PagePreviewView);
 		btn.toggle(show);
@@ -595,7 +595,7 @@ export default class Aglc4Plugin extends Plugin {
 	 * be another note's.
 	 */
 	private updateStatusVisibility() {
-		const view = this.app.workspace.activeLeaf?.view;
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView) ?? this.app.workspace.getActiveViewOfType(PagePreviewView);
 		this.statusEl?.toggle(this.settings.statusBar && (view instanceof MarkdownView || view instanceof PagePreviewView));
 	}
 

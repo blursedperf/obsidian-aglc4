@@ -13,6 +13,9 @@ import { pictureSize } from '../export/pictures';
 
 const PX = 96 / 72;
 
+/** Code, as Word gets it: Courier New (styles.css gives inline code the same fonts). */
+const CODE_FONT = '"Courier New", "Liberation Mono", Cousine, monospace';
+
 interface Item {
 	el: HTMLElement;
 	style: ParaStyle;
@@ -50,10 +53,10 @@ class Builder {
 		this.family = cssFontFamily(opts.font);
 	}
 
-	private para(style: ParaStyle, indent = 0): HTMLElement {
+	private para(style: ParaStyle, indent = 0, family = this.family): HTMLElement {
 		const el = createDiv({ cls: 'aglc-pv-para' });
 		el.setCssStyles({
-			fontFamily: this.family,
+			fontFamily: family,
 			fontSize: `${style.size}pt`,
 			lineHeight: `${lineHeight(style, this.opts.font)}pt`,
 			fontWeight: style.bold ? 'bold' : 'normal',
@@ -155,10 +158,9 @@ class Builder {
 					this.quoteDepth--;
 					break;
 				case 'code': {
-					const el = this.para(this.st.body, indent + this.st.hanging);
+					// As Word gets it: Courier New, its indentation kept (styles.css).
+					const el = this.para(this.st.body, indent + this.st.hanging, CODE_FONT);
 					el.addClass('aglc-pv-codeblock');
-					// As Word gets it: Courier New, its indentation kept (styles.css; the paragraph's own font is set inline,
-					// so the class's font is marked important).
 					b.v.split('\n').forEach((l, i) => { if (i > 0) el.createEl('br'); el.appendText(l); });
 					this.add(el, this.st.body);
 					break;

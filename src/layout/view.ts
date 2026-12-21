@@ -173,7 +173,8 @@ export class PagePreviewView extends ItemView {
 	/** A click on the pages: go to that paragraph or footnote in the note. */
 	private goTo(e: MouseEvent) {
 		const file = this.file;
-		const target = e.target instanceof HTMLElement ? e.target : null;
+		const node = e.target as Node | null;
+		const target = node?.instanceOf(HTMLElement) ? node : null;
 		if (!file || !target) return;
 		let text: string | null = null;
 		this.app.workspace.iterateAllLeaves((leaf) => {

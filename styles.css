@@ -363,9 +363,8 @@
 	font-family: "Courier New", "Liberation Mono", Cousine, monospace;
 }
 
-/* A code block, as Word gets it: Courier New (over the paragraph's own font, set inline), indentation kept. */
+/* A code block, as Word gets it: indentation kept (its Courier New is set inline, like every paragraph's font). */
 .aglc-pv-codeblock {
-	font-family: "Courier New", "Liberation Mono", Cousine, monospace !important;
 	white-space: pre-wrap;
 }
 
