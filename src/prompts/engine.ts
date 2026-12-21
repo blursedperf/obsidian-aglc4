@@ -255,9 +255,9 @@ export function parseCustomSet(path: string, frontmatter: Record<string, unknown
 /** A prompt set written out as a note, to copy a built-in set and edit it as a custom set. */
 export function setToNote(set: PromptSet, name: string): string {
 	const lines = ['---', `${CUSTOM_SET_PROPERTY}: ${JSON.stringify(name)}`, `${CUSTOM_KIND_PROPERTY}: ${set.kind}`, '---', '',
-		`Prompts for "${name}", copied from "${set.name}". Edit the headings and list items freely.`,
-		'Each "##" heading is a section; alternative headings for it follow "|". "(each issue)" marks a section that belongs to each issue of a problem answer; "(optional)" leaves a section out of a new outline. Each list item is the guide for one paragraph (the first, second, … in the section; the last repeats), and the items indented under it are its sentences, in order. "Body" holds the guides for paragraphs under any other heading; "Alternatives", the other sentences to cycle through.',
-		`To use it, set the property ${PROMPTS_PROPERTY}: "${name}" on a note, or run "New legal essay or problem answer".`, ''];
+		`Prompts for “${name}”, copied from “${set.name}”. Edit the headings and list items freely.`,
+		'Each “##” heading is a section; alternative headings for it follow “|”. “(each issue)” marks a section that belongs to each issue of a problem answer; “(optional)” leaves a section out of a new outline. Each list item is the guide for one paragraph (the first, second, … in the section; the last repeats), and the items indented under it are its sentences, in order. “Body” holds the guides for paragraphs under any other heading; “Alternatives”, the other sentences to cycle through.',
+		`To use it, set the property ${PROMPTS_PROPERTY}: "${name}" on a note, or run “New essay or problem answer”.`, ''];
 	const items = (prompts: Prompt[]) => prompts.flatMap((p) => [`- ${p.aim}`, ...p.sentences.map((x) => `\t- ${x}`)]);
 	for (const s of set.sections) {
 		const names = [s.name, ...s.aliases.filter((a) => a !== s.name.toLowerCase())];

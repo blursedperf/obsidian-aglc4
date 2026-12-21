@@ -9,17 +9,17 @@ aglc-prompts: critical
 %%
 TRY THE PLUGIN ON THIS ESSAY. (This box is a comment: you see it while editing, but it is hidden in Reading view and never exported.)
 
-1. Underlines. Part VI has citations with mistakes. Hover a red or orange underline to see the AGLC4 rule and a Fix button, or run "Fix all automatically fixable problems" from the command palette.
+1. Underlines. Part VI has citations with mistakes. Hover a red or orange underline to see the AGLC4 rule and a Fix button, or run "Fix all fixable AGLC4 problems" from the command palette.
 2. Next element. Put the cursor after "remains open." at the end of Part V and run "Insert footnote". Start typing a citation, eg *Mabo v Queensland [No 2]* and a space: the plugin suggests the year, the report series and so on. Press Enter after the closing full stop to go back to the text.
 3. Ibid and (n X). Footnote 9 is "Ibid" with a new pinpoint, and later footnotes refer back with short titles and "(n X)", such as "*Mabo* (n 8) 60". Move or delete a footnote and every "(n X)" stays pointing at the right one.
 4. Headings. The headings are plain Markdown, numbered I, A, 1 … in the AGLC4 style because this note's property "aglc-headings" is set to aglc.
-5. Paragraph guides. Click into any paragraph: a guide above it shows what that paragraph of a critical essay does, sentence by sentence, because the property "aglc-prompts" is set to critical. Click a sentence, ⟳ or ‹ › to change it. Run "New legal essay or problem answer" to start your own.
-6. Page preview. Run "Open AGLC4 page preview" to see the pages as Word will print them, with the footnotes at the bottom of each page.
-7. Export. Right-click the note and choose "Export to Word with AGLC4 footnotes". A bibliography of the sources cited is added on a new page, because the property "aglc-bibliography" is ticked. Or run "Insert bibliography of cited sources" to put it in the note, where you can edit it.
+5. Paragraph guides. Click into any paragraph: a guide above it shows what that paragraph of a critical essay does, sentence by sentence, because the property "aglc-prompts" is set to critical. Click a sentence, ⟳ or ‹ › to change it. Run "New essay or problem answer" to start your own.
+6. Page preview. Run "Show or hide AGLC4 page preview" (or click Preview in the status bar) to see the pages as Word will print them, with the footnotes at the bottom of each page. Click a paragraph or footnote on a page to go to it.
+7. Export. Right-click the note and choose "Export to Word with AGLC4 footnotes". A bibliography of the sources cited is added on a new page, because the property "aglc-bibliography" is ticked. Or run "Insert bibliography" to put it in the note, where you can edit it.
 8. Version history. Change anything, then run "Show version history" (or click the clock icon) to see what changed and restore an earlier version.
 9. This note only. The property "aglc" turns the plugin on for this note. In settings, "Use AGLC4 in" can limit the plugin to notes like this one.
 
-Delete this note whenever you like: "Create example essay" makes a new one. The full user guide is at github.com/blursedperf/obsidian-aglc4/tree/main/docs
+Delete this note whenever you like: "Create AGLC4 example essay" makes a new one. The full user guide is at github.com/blursedperf/obsidian-aglc4/tree/main/docs
 %%
 
 ## Introduction
@@ -76,7 +76,7 @@ That argument has force, and the law has moved some way towards it. In *Akiba v 
 
 ## Practice: Citations to Fix
 
-Each footnote in this part has a mistake for you to find and fix: hover the underline, or run "Fix all automatically fixable problems".
+Each footnote in this part has a mistake for you to find and fix: hover the underline, or run "Fix all fixable AGLC4 problems".
 
 The stolen generations litigation failed at trial.[^32] The *Racial Discrimination Act 1975* (Cth) has been central to native title.[^33] Native title can exist in the sea.[^34] A leading text covers the field.[^35] It discusses extinguishment at length.[^36] Wartime military orders did not extinguish native title.[^37]
 

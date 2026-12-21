@@ -9,13 +9,13 @@ Write footnoted legal work in Obsidian to the *Australian Guide to Legal Citatio
 - **underlines incorrect or incomplete citations** as you write, explains the AGLC4 rule on hover and offers a one-click fix;
 - **inserts the AGLC4 form of any kind of source** you choose, from cases and Acts to government, law reform and Productivity Commission reports (interim, draft and final), with Tab between the parts to fill in, and **suggests the next required element** of the citation you are typing;
 - **keeps footnotes at the bottom of the note**, in reading order and renumbered, and keeps `(n X)` cross-references pointing at the right footnote;
-- **exports to Word with real footnotes** at the bottom of each page, with AGLC4 headings and a bibliography, and shows the pages in a **page preview** first;
-- **imports Word documents** with their footnotes;
+- **exports to Word with real footnotes** at the bottom of each page, with AGLC4 headings, a bibliography, embedded notes and pictures, and shows the pages in a **page preview** first that follows your cursor and takes you to any paragraph or footnote you click;
+- **imports Word documents** with their footnotes, as an AGLC4 assignment or a plain note;
 - **keeps a version history** of your notes, so any earlier version, deleted note or overwritten export can be restored;
 - **guides each paragraph** of an essay or problem answer, if you want: what it should do and how to build it, sentence by sentence, for IRAC, ILAC, HIRAC or MIRAT problem questions, critical analysis or "discuss" essays, or your own structure, written from Australian law schools' writing guides;
 - **can be limited to your assignments**, leaving your other notes alone, with each assignment's own style in its properties.
 
-**Try it straight away:** run **Create example essay** from the command palette. It adds a five-page critical essay to your vault. The essay is correctly cited, with a wide range of sources and all four AGLC4 heading levels. It comes with a tour of what to try, paragraph guides, and some citations with mistakes to fix.
+**Try it straight away:** run **Create AGLC4 example essay** from the command palette. It adds a five-page critical essay to your vault. The essay is correctly cited, with a wide range of sources and all four AGLC4 heading levels. It comes with a tour of what to try, paragraph guides, and some citations with mistakes to fix.
 
 ## User guide
 

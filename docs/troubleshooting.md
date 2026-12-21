@@ -18,11 +18,11 @@ The plugin knows the common kinds of source ([what is checked](checking.md#what-
 
 ## The export count of errors does not match the underlines
 
-The export counts errors (red) only. Click the status bar, or run **List AGLC4 problems in this note**, to list them all.
+The export counts errors (red) only. Click the status bar, or run **List AGLC4 problems**, to list them all.
 
 ## My headings are numbered twice, or not at all
 
-- Numbers are added only with **Heading style** set to **AGLC4 hierarchy**, or `aglc-headings: aglc` in the note's properties.
+- Numbers are added only with **Heading style** set to **AGLC4 hierarchy** (the default), or `aglc-headings: aglc` in the note's properties; `aglc-headings: plain` turns them off for one note.
 - Write plain headings (`## Introduction`). A number you typed with a single space after it (`## I Introduction`) is kept as part of the heading; remove it ([headings](headings.md)).
 - Check **AGLC4 level one**: with Automatic, a note that opens with a single `#` heading uses `##` for level I.
 
@@ -36,7 +36,7 @@ The plugin asks before replacing a Word file you changed, and keeps the replaced
 
 ## I deleted a note by mistake
 
-Run **Restore a deleted note from version history** ([version history](version-history.md)). Obsidian's own trash (**Settings → Files and links → Deleted files**) may also have it.
+Run **Restore a deleted note** ([version history](version-history.md)). Obsidian's own trash (**Settings → Files and links → Deleted files**) may also have it.
 
 ## The plugin moved my footnotes
 

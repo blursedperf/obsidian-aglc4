@@ -4,6 +4,8 @@
  * exporters can turn them into real footnotes.
  */
 
+import { pictureLine } from './pictures';
+
 export type Inline =
 	| { t: 'text'; v: string }
 	| { t: 'em'; c: Inline[] }
@@ -29,10 +31,13 @@ export type Block =
 	/** A paragraph; `hanging` for a bibliography entry, its lines after the first indented. */
 	| { t: 'para'; c: Inline[]; hanging?: boolean }
 	| { t: 'quote'; blocks: Block[] }
-	| { t: 'list'; ordered: boolean; start: number; items: Block[][] }
+	/** `tasks`: for each item, the character between its brackets (" ", "x", "/"…), or null for an item that is not a task. */
+	| { t: 'list'; ordered: boolean; start: number; items: Block[][]; tasks?: (string | null)[] }
 	| { t: 'code'; lang: string; v: string }
 	| { t: 'hr' }
-	| { t: 'table'; header: Inline[][]; rows: Inline[][][] };
+	| { t: 'table'; header: Inline[][]; rows: Inline[][][] }
+	/** A picture on a line of its own, by its path in the vault (see pictures.ts). */
+	| { t: 'image'; path: string };
 
 export interface MdDocument {
 	blocks: Block[];
@@ -75,6 +80,14 @@ function closeBracket(s: string, open: number): number {
 		else if (c === ']' && --depth === 0) return i;
 	}
 	return -1;
+}
+
+/** A task's box, as Word shows it: ☐ to do, ☒ done, ◧ under way ("[/]"), ⊟ cancelled ("[-]"); other states ☐. */
+export function taskBox(state: string): string {
+	if (state === 'x' || state === 'X') return '\u2612';
+	if (state === '/') return '\u25e7';
+	if (state === '-') return '\u229f';
+	return '\u2610';
 }
 
 export function parseInline(s: string): Inline[] {
@@ -215,13 +228,20 @@ export function plainText(nodes: Inline[]): string {
  * Typographic quotation marks, as AGLC4 documents use them. Works across node boundaries so that
  * '*Title*' gets an opening quote before the italics and a closing one after.
  */
+/** What follows an apostrophe that starts a word: a decade ('90s) or a word with its first letters left out. */
+const ELIDED = /^(?:\d\ds\b|(?:[Tt]is|[Tt]was|em|til|cause|n)\b)/;
+
 export function smartenQuotes(nodes: Inline[], state = { prev: ' ' }): Inline[] {
 	for (const n of nodes) {
 		if (n.t === 'text') {
 			let out = '';
-			for (const ch of n.v) {
+			const chars = [...n.v];
+			for (let i = 0; i < chars.length; i++) {
+				const ch = chars[i]!;
 				const opening = /[\s([{\u2014\u2013‘“/-]/.test(state.prev);
-				if (ch === '\'') out += opening ? '‘' : '’';
+				// An apostrophe for left-out letters or digits, not an opening quote: the ’90s, ’tis, ’em.
+				if (ch === '\'' && opening && ELIDED.test(chars.slice(i + 1, i + 8).join(''))) out += '’';
+				else if (ch === '\'') out += opening ? '‘' : '’';
 				else if (ch === '"') out += opening ? '“' : '”';
 				else out += ch;
 				state.prev = ch;
@@ -255,6 +275,22 @@ function indentWidth(s: string): number {
 	return w;
 }
 
+/**
+ * A line with up to `width` columns of its indent taken off, tabs counted as four columns (as in indentWidth). A tab
+ * wider than what is left becomes the spaces left over, so the line's list marker or text is never cut into.
+ */
+function dedent(line: string, width: number): string {
+	let w = 0;
+	let i = 0;
+	while (i < line.length && w < width && (line[i] === ' ' || line[i] === '\t')) {
+		const step = line[i] === '\t' ? 4 : 1;
+		if (w + step > width) return ' '.repeat(w + step - width) + line.slice(i + 1);
+		w += step;
+		i++;
+	}
+	return line.slice(i);
+}
+
 /** Split a table row on unescaped pipes. */
 function splitCells(row: string): string[] {
 	const cells: string[] = [];
@@ -283,6 +319,12 @@ function parseBlocks(lines: string[]): Block[] {
 			while (i < lines.length && !lines[i]!.startsWith(fence)) body.push(lines[i++]!);
 			i++;
 			blocks.push({ t: 'code', lang: m[2] ?? '', v: body.join('\n') });
+			continue;
+		}
+		const picture = pictureLine(line);
+		if (picture) {
+			blocks.push({ t: 'image', path: picture });
+			i++;
 			continue;
 		}
 		if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
@@ -320,10 +362,13 @@ function parseBlocks(lines: string[]): Block[] {
 			const ordered = /\d/.test(m[2]!);
 			const start = ordered ? parseInt(m[2]!, 10) : 1;
 			const items: Block[][] = [];
+			const tasks: (string | null)[] = [];
 			while (i < lines.length) {
 				const lm = LIST_RE.exec(lines[i]!);
 				if (!lm || indentWidth(lm[1]!) !== base || /\d/.test(lm[2]!) !== ordered) break;
-				const itemLines = [lm[3]!.replace(/^\[[ xX]\]\s/, '')];
+				const box = /^\[([^\]\n])\]\s/.exec(lm[3]!);
+				tasks.push(box ? box[1]! : null);
+				const itemLines = [box ? lm[3]!.slice(box[0].length) : lm[3]!];
 				i++;
 				while (i < lines.length) {
 					const next = lines[i]!;
@@ -339,12 +384,12 @@ function parseBlocks(lines: string[]): Block[] {
 						i++;
 						continue;
 					}
-					itemLines.push(next.slice(Math.min(indentWidth(/^\s*/.exec(next)![0]), base + 2)));
+					itemLines.push(dedent(next, base + 2));
 					i++;
 				}
 				items.push(parseBlocks(itemLines));
 			}
-			blocks.push({ t: 'list', ordered, start, items });
+			blocks.push({ t: 'list', ordered, start, items, ...(tasks.some((x) => x !== null) ? { tasks } : {}) });
 			continue;
 		}
 		const para: string[] = [];

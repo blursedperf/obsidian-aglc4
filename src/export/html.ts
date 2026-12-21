@@ -4,7 +4,8 @@
  * for footnotes at the bottom of each page use the Word export.
  */
 import { prepare, type ExportOptions } from './docx';
-import { type Block, type Inline, type MdDocument, parseMarkdown } from './markdown';
+import { type Block, type Inline, type MdDocument, parseMarkdown, taskBox } from './markdown';
+import { type Pictures, pictureSize } from './pictures';
 
 function esc(s: string): string {
 	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -13,7 +14,7 @@ function esc(s: string): string {
 class HtmlBuilder {
 	readonly notes: string[] = [];
 
-	constructor(private doc: MdDocument) {}
+	constructor(private doc: MdDocument, private pictures: Pictures = {}) {}
 
 	inline(nodes: Inline[], inFootnote = false): string {
 		return nodes.map((n) => {
@@ -61,10 +62,19 @@ class HtmlBuilder {
 				case 'quote': return `<blockquote>${this.blocks(b.blocks, inFootnote)}</blockquote>`;
 				case 'code': return `<pre><code>${esc(b.v)}</code></pre>`;
 				case 'hr': return '<hr>';
+				case 'image': {
+					const pic = this.pictures[b.path];
+					if (!pic) return '';
+					const size = pictureSize(pic);
+					return `<p class="picture"><img src="${pic.url}" alt="${esc(b.path)}" style="width: ${size.width.toFixed(1)}pt; height: ${size.height.toFixed(1)}pt"></p>`;
+				}
 				case 'list': {
 					const tag = b.ordered ? 'ol' : 'ul';
 					const start = b.ordered && b.start !== 1 ? ` start="${b.start}"` : '';
-					return `<${tag}${start}>${b.items.map((it) => `<li>${this.blocks(it, inFootnote)}</li>`).join('')}</${tag}>`;
+					return `<${tag}${start}>${b.items.map((it, n) => {
+						const task = b.tasks?.[n];
+						return task == null ? `<li>${this.blocks(it, inFootnote)}</li>` : `<li class="task" style="list-style: none" data-task="${task}">${taskBox(task)} ${this.blocks(it, inFootnote)}</li>`;
+					}).join('')}</${tag}>`;
 				}
 				case 'table':
 					return `<table><thead><tr>${b.header.map((c) => `<th>${this.inline(c, inFootnote)}</th>`).join('')}</tr></thead><tbody>${
@@ -77,7 +87,7 @@ class HtmlBuilder {
 
 export function exportHtml(markdown: string, opts: ExportOptions): { html: string; footnotes: number } {
 	const doc = prepare(parseMarkdown(markdown), opts, markdown);
-	const b = new HtmlBuilder(doc);
+	const b = new HtmlBuilder(doc, opts.pictures);
 	const body = b.blocks(doc.blocks);
 	const notes = b.notes.map((n, i) => `<li id="fn${i + 1}">${n.replace(/<\/p>$/, ` <a class="back" href="#fnref${i + 1}">↩</a></p>`)}</li>`).join('\n');
 	const title = esc(opts.title ?? 'Export');

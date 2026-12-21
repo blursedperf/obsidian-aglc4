@@ -78,6 +78,15 @@ export const NOTE_PROPERTIES: Record<string, NoteProperty> = {
 	'aglc-keep-footnotes-together': { key: 'keepFootnotesTogether', parse: bool, values: 'true or false' },
 };
 
+/**
+ * Whether the note's headings are numbered in the editor: an assignment (its "aglc" property ticked) or a note that
+ * chooses its heading style itself ("aglc-headings"). Other notes, a daily note say, keep their headings bare, even
+ * where the plugin works in every note.
+ */
+export function headingsNumbered(frontmatter: Frontmatter): boolean {
+	return truthy(frontmatter?.[ON_PROPERTY]) === true || frontmatter?.['aglc-headings'] !== undefined;
+}
+
 /** The settings for a note: the plugin's settings with the note's own properties applied. */
 export function noteSettings(settings: Aglc4Settings, frontmatter: Frontmatter): Aglc4Settings {
 	if (!frontmatter) return settings;

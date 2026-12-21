@@ -5,9 +5,9 @@ The plugin builds a bibliography of every source cited in a note's footnotes, in
 ## Two ways to add one
 
 - **On export.** Turn on **Add a bibliography** in [settings](settings.md), or `aglc-bibliography: true` in a note's properties. Word and HTML exports and the page preview then end with the bibliography, on a new page. The note itself is not changed.
-- **In the note.** Run **Insert bibliography of cited sources**. The bibliography is added at the end of the note, after the footnotes, as ordinary text you can edit. Use this when you need to add sources you relied on but did not cite (AGLC4 asks for every source relied on), or to correct an entry.
+- **In the note.** Run **Insert bibliography**. The bibliography is added at the end of the note, after the footnotes, as ordinary text you can edit. Use this when you need to add sources you relied on but did not cite (AGLC4 asks for every source relied on), or to correct an entry.
 
-Run **Insert bibliography of cited sources** again to bring it up to date with the footnotes. It asks first, because entries you added or edited by hand will be replaced; Undo restores them, and the earlier text is kept in the [version history](version-history.md). Tidying and adding footnotes keep the bibliography last.
+Run **Insert bibliography** again to bring it up to date with the footnotes. It asks first, because entries you added or edited by hand will be replaced; Undo restores them, and the earlier text is kept in the [version history](version-history.md). Tidying and adding footnotes keep the bibliography last.
 
 ## What it looks like
 

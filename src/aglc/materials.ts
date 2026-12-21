@@ -33,6 +33,12 @@ export const MATERIALS: Material[] = [
 		example: '*Smith v Jones* (1992) 175 CLR 1, 30', ref: 'r 2.2',
 	},
 	{
+		id: 'case-cch', group: CASES, label: 'Case (CCH report, by unique reference)',
+		hint: 'A case in a CCH series numbered by decision, not page: Aust Torts Reports, ATPR, FLC, EOC, NSW Conv R …',
+		template: '*${Party v Party}* (${Year}) ${Aust Torts Reports} ¶${81-000}',
+		example: '*Smith v Jones* (1992) Aust Torts Reports ¶81-161', ref: 'r 2.2.3',
+	},
+	{
 		id: 'case-mnc', group: CASES, label: 'Case (medium neutral citation)',
 		hint: 'A case with a medium neutral citation, when no report is available',
 		template: '*${Party v Party}* [${Year}] ${HCA} ${Number}',
@@ -118,7 +124,7 @@ export const MATERIALS: Material[] = [
 		id: 'final-report', group: REPORTS, label: 'Final report',
 		hint: 'The final report of an inquiry, royal commission, commission or committee',
 		template: '${Name of Inquiry or Commission}, *${Title}* (Final Report, ${Month Year})',
-		example: 'Example Review Panel, *Review of the Example Act* (Final Report, September 2002) 3', ref: 'ch 7',
+		example: 'Example Review Plank, *Review of the Example Act* (Final Report, September 2002) 3', ref: 'ch 7',
 	},
 	{
 		id: 'royal-commission', group: REPORTS, label: 'Royal commission report',

@@ -53,6 +53,64 @@ function toggle(rPr: XmlElement | undefined, name: string): boolean | undefined 
 	return !(v === 'false' || v === '0' || v === 'off' || v === 'none');
 }
 
+/** Where a document's parts are in the package, as its relationships say (Word's usual names otherwise). */
+interface Parts {
+	document: string;
+	styles?: string;
+	numbering?: string;
+	footnotes?: string;
+	endnotes?: string;
+	comments?: string;
+}
+
+/** The relationships file of a part: `word/document.xml` → `word/_rels/document.xml.rels`. */
+function relsPath(part: string): string {
+	const slash = part.lastIndexOf('/');
+	return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
+}
+
+/** A relationship's target as a path in the package, relative to the part that names it. */
+function resolvePart(from: string, target: string): string {
+	if (target.startsWith('/')) return target.slice(1);
+	const dir = from.slice(0, from.lastIndexOf('/') + 1).split('/').filter(Boolean);
+	for (const seg of target.split('/')) {
+		if (seg === '..') dir.pop();
+		else if (seg && seg !== '.') dir.push(seg);
+	}
+	return dir.join('/');
+}
+
+function relationships(files: Record<string, Uint8Array>, part: string): { type: string; target: string; id: string }[] {
+	const data = files[relsPath(part)];
+	if (!data) return [];
+	return kids(kid(parseXml(strFromU8(data)), 'Relationships'), 'Relationship').map((r) => ({
+		type: (r.attrs.Type ?? '').replace(/^.*\//, ''),
+		target: r.attrs.Target ?? '',
+		id: r.attrs.Id ?? '',
+	}));
+}
+
+/**
+ * Find the document's parts. Most files keep the text in word/document.xml, but the package's own list says where
+ * it is (some programs save word/document2.xml), and the text's list says where its footnotes and styles are.
+ */
+function findParts(files: Record<string, Uint8Array>): Parts {
+	const main = relationships(files, '').find((r) => r.type === 'officeDocument' && r.target);
+	const document = main ? resolvePart('', main.target) : 'word/document.xml';
+	const parts: Parts = { document: files[document] ? document : 'word/document.xml' };
+	for (const r of relationships(files, parts.document)) {
+		if (r.type === 'styles' || r.type === 'numbering' || r.type === 'footnotes' || r.type === 'endnotes' || r.type === 'comments') {
+			parts[r.type] = resolvePart(parts.document, r.target);
+		}
+	}
+	parts.styles ??= 'word/styles.xml';
+	parts.numbering ??= 'word/numbering.xml';
+	parts.footnotes ??= 'word/footnotes.xml';
+	parts.endnotes ??= 'word/endnotes.xml';
+	parts.comments ??= 'word/comments.xml';
+	return parts;
+}
+
 class Converter {
 	private styles = new Map<string, StyleDef>();
 	private numFormats = new Map<string, Map<string, string>>();
@@ -67,9 +125,9 @@ class Converter {
 	readonly warnings = new Set<string>();
 	numberedHeadings = 0;
 
-	constructor(private files: Record<string, Uint8Array>) {
-		const xml = (path: string) => (files[path] ? parseXml(strFromU8(files[path])) : undefined);
-		const styles = xml('word/styles.xml');
+	constructor(files: Record<string, Uint8Array>, parts: Parts) {
+		const xml = (path: string | undefined) => (path && files[path] ? parseXml(strFromU8(files[path])) : undefined);
+		const styles = xml(parts.styles);
 		for (const s of kids(kid(styles, W('styles')), W('style'))) {
 			const id = s.attrs['w:styleId'];
 			if (!id) continue;
@@ -82,7 +140,7 @@ class Converter {
 			});
 		}
 
-		const numbering = kid(xml('word/numbering.xml'), W('numbering'));
+		const numbering = kid(xml(parts.numbering), W('numbering'));
 		const abstract = new Map<string, Map<string, string>>();
 		for (const a of kids(numbering, W('abstractNum'))) {
 			const levels = new Map<string, string>();
@@ -98,16 +156,15 @@ class Converter {
 			this.numFormats.set(n.attrs['w:numId'] ?? '', levels);
 		}
 
-		for (const part of ['document', 'footnotes', 'endnotes']) {
+		for (const part of ['document', 'footnotes', 'endnotes'] as const) {
 			const map = new Map<string, string>();
-			for (const r of kids(kid(xml(`word/_rels/${part}.xml.rels`), 'Relationships'), 'Relationship')) {
-				// Only links out of the document: other relationships point at the document's own parts.
-				if (r.attrs.Id && r.attrs.Target && /\/hyperlink$/.test(r.attrs.Type ?? '')) map.set(r.attrs.Id, r.attrs.Target);
-			}
+			// Only links out of the document: other relationships point at the document's own parts.
+			for (const r of relationships(files, parts[part] ?? '')) if (r.id && r.target && r.type === 'hyperlink') map.set(r.id, r.target);
 			this.partRels.set(part, map);
 		}
 		this.rels = this.partRels.get('document')!;
-		for (const [file, map, tag] of [['word/footnotes.xml', this.notes, 'footnote'], ['word/endnotes.xml', this.endnotes, 'endnote']] as const) {
+		if (kids(kid(xml(parts.comments), W('comments')), W('comment')).length > 0) this.warnings.add('Comments were left out.');
+		for (const [file, map, tag] of [[parts.footnotes, this.notes, 'footnote'], [parts.endnotes, this.endnotes, 'endnote']] as const) {
 			for (const n of kids(kid(xml(file), W(`${tag}s`)), W(tag))) {
 				const type = n.attrs['w:type'];
 				if (type === 'separator' || type === 'continuationSeparator' || type === 'continuationNotice') continue;
@@ -189,7 +246,12 @@ class Converter {
 					this.inline(c, paraStyle, usePara, inNote, out, field, target ?? link);
 					break;
 				}
+				// Insertions; text moved with tracked changes (kept where it was moved to, left out where it was moved
+				// from); runs in right-to-left or bidirectional text.
 				case 'w:ins':
+				case 'w:moveTo':
+				case 'w:dir':
+				case 'w:bdo':
 				case 'w:smartTag':
 				case 'w:customXml':
 				case 'w:fldSimple':
@@ -200,6 +262,7 @@ class Converter {
 					this.inline(kid(c, W('sdtContent')) ?? c, paraStyle, usePara, inNote, out, field, link);
 					break;
 				case 'w:del':
+				case 'w:moveFrom':
 					this.warnings.add('Tracked deletions were left out and insertions accepted.');
 					break;
 				case 'm:oMath':
@@ -235,8 +298,9 @@ class Converter {
 				case 'w:cr': push('\n'); break;
 				case 'w:noBreakHyphen': push('-'); break;
 				case 'w:sym': {
-					const code = c.attrs['w:char'];
-					if (code) push(String.fromCodePoint(parseInt(code, 16) & 0xffff || 0x20));
+					const ch = symbolChar(c.attrs['w:font'] ?? '', c.attrs['w:char'] ?? '');
+					if (ch) push(ch);
+					else this.warnings.add('Some symbols (inserted from the Symbol or Wingdings fonts) could not be read and were left out.');
 					break;
 				}
 				case 'w:footnoteReference':
@@ -328,7 +392,7 @@ class Converter {
 		text = text.replace(/\t/g, ' ').replace(/[ \u00a0]+$/g, '');
 		if (!text.trim()) return null;
 
-		const numPr = inNote ? undefined : this.paraProp(pPr, styleId, 'numPr');
+		const numPr = this.paraProp(pPr, styleId, 'numPr');
 		const numId = val(kid(numPr, W('numId')));
 		if (numPr && numId && numId !== '0') {
 			const ilvl = val(kid(numPr, W('ilvl'))) ?? '0';
@@ -390,10 +454,20 @@ class Converter {
 			const note = (ref.kind === 'footnote' ? this.notes : this.endnotes).get(ref.id);
 			this.rels = this.partRels.get(`${ref.kind}s`) ?? new Map<string, string>();
 			if (!note) return `[^${i + 1}]: `;
-			const paras = kids(note, W('p'))
-				.map((p) => this.paragraph(p, true)?.text ?? '')
-				.filter((t) => t.length > 0);
-			const text = paras.join('\n\n').replace(/^\s+/, '').replace(/\n/g, '\n    ').replace(/\n {4}\n/g, '\n\n');
+			// A footnote's paragraphs, with list items kept together as a list.
+			let text = '';
+			let prevList = false;
+			for (const p of kids(note, W('p'))) {
+				const b = this.paragraph(p, true);
+				if (!b || !b.text) continue;
+				const isList = b.kind === 'list';
+				const line = isList ? `${'    '.repeat(b.level)}${b.ordered ? '1.' : '-'} ${b.text}` : b.text;
+				if (text) text += isList && prevList ? '\n' : '\n\n';
+				text += line;
+				prevList = isList;
+			}
+			if (kids(note, W('tbl')).length > 0) this.warnings.add('Tables in footnotes were left out.');
+			text = text.replace(/^\s+/, '').replace(/\n/g, '\n    ').replace(/\n {4}\n/g, '\n\n');
 			return `[^${i + 1}]: ${text}`;
 		});
 		if (this.endnotes.size > 0 && this.noteOrder.some((r) => r.kind === 'endnote')) this.warnings.add('Endnotes were converted to footnotes.');
@@ -539,17 +613,57 @@ function escapeMd(s: string, before = ''): string {
 
 /** Convert a .docx file. */
 export function importDocx(data: Uint8Array): ImportResult {
+	// A password-protected Word document, and an old .doc file, are not zip files but Office's older container.
+	if (data.length >= 8 && [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((b, i) => data[i] === b)) {
+		throw new Error('This document is protected with a password, or is an old Word document (.doc). In Word, remove the password (File, Info, Protect Document) or use Save As to save it as a Word document (.docx), then import that.');
+	}
 	let files: Record<string, Uint8Array>;
 	try {
-		files = unzipSync(data, { filter: (f) => f.name.startsWith('word/') || f.name === '_rels/.rels' });
+		// The XML parts only: pictures and other media are not imported.
+		files = unzipSync(data, { filter: (f) => /\.(?:xml|rels)$/i.test(f.name) });
 	} catch {
 		throw new Error('This is not a Word document (.docx), or it is damaged.');
 	}
-	const main = files['word/document.xml'];
+	const parts = findParts(files);
+	const main = files[parts.document];
 	if (!main) throw new Error('This file has no Word document inside it.');
-	const conv = new Converter(files);
+	const conv = new Converter(files, parts);
 	const body = find(parseXml(strFromU8(main)), W('body'));
 	if (!body) throw new Error('The Word document has no body.');
 	const markdown = conv.convert(body);
 	return { markdown, footnotes: conv.footnoteCount, warnings: [...conv.warnings], numberedHeadings: conv.numberedHeadings };
+}
+
+/** The Symbol font's letters, in its own order: A is Alpha, C is Chi, J is theta (Adobe's Symbol encoding). */
+const SYMBOL_UPPER = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
+const SYMBOL_LOWER = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
+/** Other characters of the Symbol font that are common in essays. */
+const SYMBOL: Record<number, string> = {
+	0xa2: '′', 0xa3: '≤', 0xa5: '∞', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓', 0xb0: '°', 0xb1: '±', 0xb2: '″', 0xb3: '≥',
+	0xb4: '×', 0xb5: '∝', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xba: '≡', 0xbb: '≈', 0xbc: '…', 0xd8: '¬', 0xd7: '·', 0xdb: '⇔', 0xde: '⇒',
+};
+/** Wingdings characters used as ticks, crosses and bullets. */
+const WINGDINGS: Record<number, string> = { 0x6c: '●', 0x6e: '■', 0x9f: '•', 0xa7: '▪', 0xa8: '◻', 0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑' };
+
+/**
+ * The character of a symbol Word inserted from a font (w:sym). Symbol fonts store their characters at F000 plus
+ * the font's own code, which shows as nothing outside that font: give the Unicode character, or null if unknown.
+ */
+export function symbolChar(font: string, hex: string): string | null {
+	const code = parseInt(hex, 16);
+	if (!Number.isFinite(code) || code <= 0) return null;
+	const low = code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code;
+	const f = font.toLowerCase();
+	if (f === 'symbol') {
+		if (low >= 0x41 && low <= 0x5a) return SYMBOL_UPPER[low - 0x41]!;
+		if (low >= 0x61 && low <= 0x7a) return SYMBOL_LOWER[low - 0x61]!;
+		if ((low >= 0x30 && low <= 0x39) || low === 0x20) return String.fromCharCode(low);
+		return SYMBOL[low] ?? null;
+	}
+	if (f === 'wingdings') return WINGDINGS[low] ?? null;
+	// Other fonts of pictures and signs (Wingdings 2 and 3, Webdings, Zapf Dingbats, Marlett, MT Extra): unknown.
+	if (/dings|dingbats|marlett|mt extra/.test(f)) return null;
+	// An ordinary font: the code is the character itself.
+	if (code >= 0xf000 && code <= 0xf0ff) return low >= 0x20 ? String.fromCharCode(low) : null;
+	return code <= 0x10ffff ? String.fromCodePoint(code) : null;
 }

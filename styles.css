@@ -24,7 +24,7 @@
 }
 
 .aglc-info {
-	background-image: radial-gradient(circle, var(--color-blue) 0.9px, transparent 1.3px);
+	background-image: radial-gradient(circle, var(--color-accent) 0.9px, transparent 1.3px);
 	background-size: 4px 3px;
 }
 
@@ -42,7 +42,7 @@
 .aglc-guide {
 	margin: 0.4em 0 0.3em;
 	padding: 0.35em 0.7em;
-	border-left: 2px solid var(--background-modifier-border-focus);
+	border-left: 2px solid var(--color-accent);
 	color: var(--text-faint);
 	font-size: var(--font-ui-small);
 	line-height: 1.4;
@@ -164,9 +164,9 @@
 	font-weight: var(--font-semibold);
 }
 
-.aglc-tooltip-error .aglc-tooltip-severity { color: var(--color-red); }
-.aglc-tooltip-warning .aglc-tooltip-severity { color: var(--color-orange); }
-.aglc-tooltip-info .aglc-tooltip-severity { color: var(--color-blue); }
+.aglc-tooltip-error .aglc-tooltip-severity { color: var(--text-error); }
+.aglc-tooltip-warning .aglc-tooltip-severity { color: var(--text-warning); }
+.aglc-tooltip-info .aglc-tooltip-severity { color: var(--text-accent); }
 
 .aglc-tooltip-ref {
 	color: var(--text-muted);
@@ -216,14 +216,54 @@
 	white-space: normal;
 }
 
-.aglc-issue-row-error .aglc-suggestion-label { color: var(--color-red); }
-.aglc-issue-row-warning .aglc-suggestion-label { color: var(--color-orange); }
-.aglc-issue-row-info .aglc-suggestion-label { color: var(--color-blue); }
+.aglc-issue-row-error .aglc-suggestion-label { color: var(--text-error); }
+.aglc-issue-row-warning .aglc-suggestion-label { color: var(--text-warning); }
+.aglc-issue-row-info .aglc-suggestion-label { color: var(--text-accent); }
 
 /* Status bar */
-.aglc-status-errors {
-	color: var(--color-red);
+.aglc-status-error-count { color: var(--text-error); }
+.aglc-status-warning-count { color: var(--text-warning); }
+.aglc-status-clean { color: var(--text-success); }
+.aglc-status-next { color: var(--text-muted); }
+/* The Preview button: pressed while the page preview is open. */
+.status-bar-item.aglc-status-preview.is-active { color: var(--text-accent); }
+
+/* Status bar: each reading an icon and its figure, spaced apart. */
+.aglc-status .status-bar-part,
+.aglc-status-preview {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
 }
+.aglc-status .status-bar-part + .status-bar-part { margin-left: var(--size-4-2); }
+.aglc-status .status-bar-item-icon,
+.aglc-status-preview .status-bar-item-icon { display: inline-flex; }
+.aglc-status .status-bar-item-icon svg,
+.aglc-status-preview .status-bar-item-icon svg { width: var(--icon-xs); height: var(--icon-xs); }
+
+/* Toolbar at the top of the page preview and version history: a reading, then the actions. */
+.aglc-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding: var(--size-4-1) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.aglc-toolbar-spacer { flex: 1; }
+.aglc-toolbar-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.aglc-toolbar button {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	font-size: var(--font-ui-small);
+}
+.aglc-toolbar button.clickable-icon { padding: var(--size-2-2); }
 
 /* Page preview */
 .workspace-leaf-content[data-type="aglc4-page-preview"] .view-content.aglc-pv-view {
@@ -233,34 +273,18 @@
 	overflow: hidden;
 }
 
-.aglc-pv-toolbar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--size-4-2);
-	padding: var(--size-4-1) var(--size-4-3);
-	border-bottom: 1px solid var(--background-modifier-border);
-	font-size: var(--font-ui-small);
-	color: var(--text-muted);
-}
-
-.aglc-pv-buttons {
-	display: flex;
-	gap: var(--size-2-1);
-}
-
 .aglc-pv-scroller {
 	flex: 1;
 	overflow: auto;
 	background: var(--background-secondary);
-	padding: 16px;
+	padding: var(--size-4-4);
 }
 
 .aglc-pv-pages {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 16px;
+	gap: var(--size-4-4);
 }
 
 /* The page itself is always black on white, like paper. */
@@ -269,7 +293,7 @@
 	flex: none;
 	background: #fff;
 	color: #000;
-	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	box-shadow: var(--shadow-s);
 	overflow: hidden;
 }
 
@@ -282,6 +306,14 @@
 	left: 0;
 	right: 0;
 	overflow: hidden;
+	/* A click goes to this paragraph or footnote in the note. */
+	cursor: pointer;
+}
+
+/* The paragraph or footnote the cursor is in: a bar in the margin beside it, clear of the text (shadows, which its
+   clipping leaves alone: the first, in the page's white, is the gap; the second the bar). */
+.aglc-pv-current {
+	box-shadow: calc(-1 * var(--size-2-3)) 0 0 0 #fff, calc(-2 * var(--size-2-3)) 0 0 0 var(--interactive-accent);
 }
 
 /* Off-screen measuring area at the real text width. */
@@ -327,9 +359,21 @@
 	font-style: normal;
 }
 
-.aglc-pv-code,
-.aglc-pv-codeblock {
+.aglc-pv-code {
 	font-family: "Courier New", "Liberation Mono", Cousine, monospace;
+}
+
+/* A code block, as Word gets it: Courier New (over the paragraph's own font, set inline), indentation kept. */
+.aglc-pv-codeblock {
+	font-family: "Courier New", "Liberation Mono", Cousine, monospace !important;
+	white-space: pre-wrap;
+}
+
+/* A picture on a line of its own: centred, half a line of space above and below. */
+.aglc-pv-picture {
+	text-align: center;
+	line-height: 0;
+	padding: var(--aglc-pv-picture-gap, 6pt) 0;
 }
 
 .aglc-pv-para mark {
@@ -342,6 +386,11 @@
 	box-sizing: border-box;
 }
 
+.aglc-pv-table {
+	overflow: visible;
+	/* Collapsed borders lie half outside the table: room for the last row's, which the page would clip. */
+	padding-bottom: 1px;
+}
 .aglc-pv-table table {
 	border-collapse: collapse;
 	width: 100%;
@@ -375,22 +424,6 @@
 	gap: var(--size-4-2);
 	padding: var(--size-4-2);
 }
-.aglc-hist-toolbar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--size-4-2);
-}
-.aglc-hist-title {
-	font-weight: var(--font-semibold);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.aglc-hist-buttons {
-	display: flex;
-	gap: var(--size-2-1);
-}
 .aglc-hist-list {
 	max-height: 40%;
 	overflow-y: auto;
@@ -398,18 +431,23 @@
 	border-radius: var(--radius-s);
 }
 .aglc-hist-day {
-	padding: var(--size-2-2) var(--size-4-2);
+	position: sticky;
+	top: 0;
+	padding: var(--size-4-1) var(--size-4-2);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-semibold);
 	color: var(--text-muted);
 	background: var(--background-secondary);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
 .aglc-hist-row {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
-	gap: var(--size-2-2) var(--size-4-2);
-	padding: var(--size-2-2) var(--size-4-2);
+	align-items: center;
+	min-height: 28px;
+	gap: var(--size-4-1) var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-radius: var(--radius-s);
 	cursor: var(--cursor);
 	font-size: var(--font-ui-small);
 }
@@ -418,7 +456,9 @@
 }
 .aglc-hist-row.is-selected {
 	background: var(--background-modifier-active-hover);
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
+body.is-touch .aglc-hist-row { min-height: 40px; }
 .aglc-hist-export {
 	cursor: default;
 }
@@ -482,7 +522,6 @@
 	padding: var(--size-2-1) 0;
 }
 .aglc-hist-empty {
-	color: var(--text-muted);
 	padding: var(--size-4-2);
 }
 .aglc-hist-error {
@@ -510,4 +549,20 @@
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	margin-top: 0.1em;
+}
+
+/* Keyboard: the list is focusable; the chosen version shows the focus ring while the list has the keyboard. */
+.aglc-hist-list:focus { outline: none; }
+.aglc-hist-list:focus-visible .aglc-hist-row.is-selected { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+
+.aglc-tooltip-rule {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	background: none;
+	padding: 0;
+}
+
+.aglc-tooltip-note-text {
+	max-width: 36em;
+	white-space: pre-wrap;
 }

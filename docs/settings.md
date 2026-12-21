@@ -4,7 +4,7 @@ Open **Settings → AGLC4 Citations**. Many style settings can also be set for o
 
 ## Getting started
 
-- **Create example essay**: adds an example essay to try the plugin on ([getting started](getting-started.md)).
+- **Create AGLC4 example essay**: adds an example essay to try the plugin on ([getting started](getting-started.md)).
 
 ## Notes
 
@@ -31,17 +31,17 @@ Open **Settings → AGLC4 Citations**. Many style settings can also be set for o
 ## Footnotes
 
 - **Write new footnotes in**: a pane below the note (default on desktop), or the note itself ([writing footnotes](writing-footnotes.md)).
-- **Choose a kind of source for new footnotes**: when **Insert footnote** adds a footnote, open the list of kinds of source and insert the form of the one you choose ([citing a kind of source](next-element.md#citing-a-kind-of-source)). Off by default; Escape leaves the footnote empty.
+- **Choose a kind of source for new footnotes**: when **Insert footnote** adds a footnote, open the list of kinds of source and insert the form of the one you choose ([citing a kind of source](next-element.md#citing-a-kind-of-source)). On by default; Escape leaves the footnote empty.
 - **Return after a footnote**: Enter after the closing full stop, or Escape, returns to the reference.
-- **Close the footnote pane when done**: finishing with Enter in the pane also closes it.
+- **Close the footnote pane when done**: finishing with Enter in the pane also closes it, as does Escape in a footnote with nothing written in it.
 - **Keep footnotes at the bottom**: when you leave a note, move its footnotes to the bottom in reading order.
-- **Renumber footnotes**: relabel footnotes 1, 2, 3 … when tidying or inserting.
+- **Renumber footnotes**: relabel footnotes 1, 2, 3 … when tidying or inserting, and as soon as a footnote number is moved (cut and pasted, dragged, or moved with its line), so each footnote moves with its number.
 - **Convert inline footnotes**: turn `^[inline]` footnotes into numbered ones when tidying.
 - **Keep cross-references in sync**: update `(n X)` when footnotes are added, removed or reordered.
 
 ## Headings
 
-- **Heading style**: as written, or the AGLC4 hierarchy I, A, 1, (a), (i) ([headings](headings.md)).
+- **Heading style**: the AGLC4 hierarchy I, A, 1, (a), (i) (the default), or as written ([headings](headings.md)).
 - **AGLC4 level one**: which Markdown heading is level I (automatic, `#` or `##`).
 
 ## Version history

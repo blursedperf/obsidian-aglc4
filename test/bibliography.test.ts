@@ -55,6 +55,11 @@ describe('bibliography (AGLC4 r 1.13)', () => {
 		]);
 	});
 
+	it('lists the Charter of the United Nations and the ICJ Statute under Treaties', () => {
+		const b = buildBibliography(note(['*Charter of the United Nations* art 2(4).', '*Statute of the International Court of Justice* art 38(1).', '*Charter of the United Nations* art 51.']));
+		expect(b).toEqual([{ letter: 'A', title: 'Treaties', entries: ['*Charter of the United Nations*', '*Statute of the International Court of Justice*'] }]);
+	});
+
 	it('omits empty sections and reletters the rest', () => {
 		const b = buildBibliography(note(['*Native Title Act 1993* (Cth) s 223.', 'Jane Smith, *Principles* (Federation Press, 2018) 4.']));
 		expect(b.map((s) => `${s.letter} ${s.title}`)).toEqual(['A Articles/Books/Reports', 'B Legislation']);

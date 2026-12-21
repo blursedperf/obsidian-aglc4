@@ -30,11 +30,16 @@ export interface CitationAnalysis {
 	issues: Issue[];
 }
 
-const SIGNAL_RE = new RegExp(`^(?:${SIGNALS.map(escapeRe).join('|')})\\s`, 'i');
+/**
+ * A signal at the start of a citation. Signals AGLC4 does not use ("Eg,") or writes differently ("Cf.") are read
+ * as signals too, so the citation after them is still checked; signal-form and signal-unknown flag them.
+ */
+const SIGNAL_RE = new RegExp(`^(?:${SIGNALS.map(escapeRe).join('|')}|Eg,|Cf\\.)\\s`, 'i');
 /** Signals written in a non-AGLC way, mapped to the correct form. */
 const SIGNAL_FIXES: [RegExp, string][] = [
 	[/^See,?\s(?:e\.g\.|eg\.?|for example),?\s/i, 'See, eg, '],
-	[/^(?:E\.g\.|e\.g\.),?\s/, 'Eg, '],
+	// "Eg" is not a signal on its own: AGLC4 writes "See, eg," (r 1.2).
+	[/^(?:E\.g\.|e\.g\.),?\s/, 'See, eg, '],
 	[/^Cf\.\s/i, 'Cf '],
 	[/^Compare\swith\s/i, 'Compare '],
 ];
@@ -108,7 +113,7 @@ function quotedRanges(text: string): [number, number][] {
 }
 
 /** Abbreviations and initials after which a full stop does not end a sentence (should AGLC4's rule against them be broken). */
-const NO_BREAK_BEFORE = /(?:^|\s)(?:[A-Z]|Pty|Co|Inc|No|Nos|Dr|Mr|Mrs|Ms|Prof|Jr|Sr|St|vol|Vol|ch|pt|ed|eds|v|cf|eg|ie|al|e\.g|i\.e|op cit|loc cit)$/;
+const NO_BREAK_BEFORE = /(?:^|\s)(?:[A-Z]|Pty|Co|Inc|No|Nos|Dr|Mr|Mrs|Ms|Prof|Jr|Sr|St|vol|Vol|ch|pt|ed|eds|v|cf|Cf|eg|Eg|ie|al|e\.g|i\.e|op cit|loc cit)$/;
 
 /** Whether the full stop at `i` ends a sentence: followed by a space and a capital, outside quotations. */
 function sentenceBreak(text: string, i: number, quoted: [number, number][]): boolean {
@@ -153,7 +158,7 @@ export function analyseSegment(seg: Segment, opts: { showInfo?: boolean } = {}):
 		if (m && m[0] !== fixed) {
 			issues.push({
 				rule: 'signal-form', severity: 'error', from: seg.from, to: seg.from + m[0].trimEnd().length,
-				message: `Write the signal as "${fixed.trim()}".`, ref: 'r 1.2',
+				message: `Write the signal as “${fixed.trim()}”.`, ref: 'r 1.2',
 				fix: { from: seg.from, to: seg.from + m[0].length, insert: fixed },
 			});
 		}
@@ -208,7 +213,7 @@ export function analyseSegment(seg: Segment, opts: { showInfo?: boolean } = {}):
 			const nextEl = best.spec.elements[best.next];
 			issues.push({
 				rule: 'unexpected', severity: 'warning', from: seg.bodyFrom + best.pos, to: seg.bodyFrom + seg.body.length,
-				message: `Unexpected text after the ${lastLabel(best)} of this ${best.spec.label.toLowerCase()} citation${nextEl ? `: expected ${nextEl.label.toLowerCase()} or the end of the citation` : ''}.`,
+				message: `Unexpected text after the ${lastLabel(best)} of this ${best.spec.label.toLowerCase()} citation${nextEl ? `: expected ${nextEl.label.toLowerCase()} or the end of the citation. ${nextEl.label}: ${nextEl.hint.replace(/\s*\(AGLC4[^)]*\)$/, '')}.` : ': the citation should end here.'}`,
 				ref: best.spec.ref,
 			});
 		}
@@ -312,6 +317,10 @@ export interface Suggestion {
 	required: boolean;
 	/** Number of characters before the cursor that the suggestion replaces (a partly typed element). */
 	replaceLength: number;
+	/** The element typed last, which this follows (eg "series"). */
+	after?: string;
+	/** How many elements of its kind of source the text already has: the kind it fits further is more likely. */
+	matched?: number;
 }
 
 const FINISH: Suggestion = { label: 'End footnote', hint: 'Close the footnote with a full stop (AGLC4 r 1.1.4)', source: '', insert: '.', required: false, replaceLength: 0 };
@@ -332,6 +341,10 @@ export function startSuggestions(hasSignal: boolean): Suggestion[] {
 /**
  * Suggest what comes next in the citation being typed. `before` is the footnote text up to the cursor.
  * Returns an empty list when the text does not look like a citation in progress.
+ *
+ * Every element's text starts with what separates it from the one before (" CLR", ", 30"). When the text ends in
+ * a separator already typed, after a complete element ("[1932] " or "175 CLR 1, "), the next elements are offered
+ * without it, so the popup shows the same suggestions after the space as before it.
  */
 export function suggestNext(before: string): Suggestion[] {
 	const lastSemi = before.lastIndexOf(';');
@@ -345,8 +358,31 @@ export function suggestNext(before: string): Suggestion[] {
 	}
 	// A citation ending in its closing full stop is finished, "Ibid." included; after it, a new sentence.
 	if (/[.]\s*$/.test(body)) return [];
+	const out = suggestFor(body, !!sig);
+	const sep = /(?:,\s*|\s+)$/.exec(body)?.[0];
+	if (sep) {
+		const base = body.slice(0, -sep.length);
+		if (base.trim().length > 0) {
+			// The separator as an element's text starts with it: ", " or " " (spaces typed twice count once).
+			const typed = sep.startsWith(',') ? (sep.length > 1 ? ', ' : ',') : ' ';
+			const seen = new Set(out.map((s) => `${s.insert}|${s.replaceLength}`));
+			for (const s of suggestFor(base, !!sig)) {
+				if (s.replaceLength !== 0 || !s.insert.startsWith(typed)) continue;
+				const insert = s.insert.slice(typed.length);
+				if (!insert || seen.has(`${insert}|0`)) continue;
+				seen.add(`${insert}|0`);
+				out.push({ ...s, insert });
+			}
+		}
+	}
+	// Required elements first, so the "next required element" leads; among them, the kind of source the text fits
+	// furthest: after "Jane Smith, 'Title' " a journal article's year, before a cross-reference to a footnote.
+	return out.sort((a, b) => Number(b.required) - Number(a.required) || (b.matched ?? 0) - (a.matched ?? 0));
+}
 
-	const ranked = rankMatches(body, !!sig);
+/** The next elements for a citation body (no signal), from every kind of source it may be. */
+function suggestFor(body: string, hasSignal: boolean): Suggestion[] {
+	const ranked = rankMatches(body, hasSignal);
 	const viable = ranked.filter((r) => {
 		const remainder = body.slice(r.pos);
 		if (r.elements.length === 0) return false;
@@ -361,20 +397,29 @@ export function suggestNext(before: string): Suggestion[] {
 	// the kinds it identifies: "Ibid" is not also the author of an article.
 	const candidates = exact.length > 0 ? exact : pool.filter((r) => r.claimed || r.elements.length === top);
 	const claimed = candidates.filter((r) => r.claimed);
-	const chosen = (claimed.length > 0 ? claimed : candidates).slice(0, 6);
+	let chosen = claimed.length > 0 ? claimed : candidates;
+	// A kind the text already breaks gives way to one it fits: "(1992)" is not a medium neutral citation, whose
+	// year is in square brackets, but "[1992]" may be one or a report organised by year.
+	const clean = chosen.filter((r) => !r.issues.some((i) => i.severity === 'error'));
+	if (clean.length > 0) chosen = clean;
+	chosen = chosen.slice(0, 6);
 
 	const out: Suggestion[] = [];
 	const seen = new Set<string>();
 	for (const r of chosen) {
 		const replaceLength = body.length - r.pos;
 		const lastId = r.elements[r.elements.length - 1]?.id;
-		for (let i = r.next; i < r.spec.elements.length; i++) {
+		// From the element after the last one typed: an optional element skipped so far (the volume after
+		// "(1992)") is still offered.
+		const lastIndex = Math.max(-1, ...r.elements.map((m) => r.spec.elements.findIndex((el) => el.id === m.id)));
+		const from = r.complete && replaceLength === 0 ? Math.max(r.next, lastIndex + 1) : Math.min(r.next, lastIndex + 1);
+		for (let i = from; i < r.spec.elements.length; i++) {
 			const el = r.spec.elements[i]!;
 			if (el.id === lastId && !el.repeat) continue;
 			const key = `${el.insert}|${replaceLength}`;
 			if (!seen.has(key)) {
 				seen.add(key);
-				out.push({ label: el.label, hint: el.hint, source: r.spec.label, insert: el.insert, required: !el.optional, replaceLength });
+				out.push({ label: el.label, hint: el.hint, source: r.spec.label, insert: el.insert, required: !el.optional, replaceLength, after: lastId, matched: r.elements.length });
 			}
 			if (!el.optional) break;
 		}
@@ -382,13 +427,12 @@ export function suggestNext(before: string): Suggestion[] {
 			for (const s of [FINISH, ANOTHER]) {
 				if (!seen.has(s.insert)) {
 					seen.add(s.insert);
-					out.push({ ...s, source: r.spec.label });
+					out.push({ ...s, source: r.spec.label, after: lastId, matched: r.elements.length });
 				}
 			}
 		}
 	}
-	// Required elements first, so the "next required element" leads.
-	return out.sort((a, b) => Number(b.required) - Number(a.required));
+	return out;
 }
 
 /** The single next required element for the citation being typed, for inline hints. */

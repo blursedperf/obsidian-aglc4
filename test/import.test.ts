@@ -177,6 +177,57 @@ describe('Word import', () => {
 	it('rejects files that are not Word documents', () => {
 		expect(() => importDocx(new Uint8Array([1, 2, 3]))).toThrow(/not a Word document/);
 	});
+
+	it('explains a password-protected or old .doc file', () => {
+		const cfb = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]);
+		expect(() => importDocx(cfb)).toThrow(/password.*\.doc/s);
+	});
+
+	it('keeps text moved with tracked changes where it was moved to', () => {
+		const r = importDocx(docx(`<w:p><w:r><w:t xml:space="preserve">Before. </w:t></w:r><w:moveFrom w:id="1" w:author="A"><w:r><w:t xml:space="preserve">Old place. </w:t></w:r></w:moveFrom><w:moveTo w:id="2" w:author="A"><w:r><w:t xml:space="preserve">Moved here.</w:t></w:r></w:moveTo></w:p>`));
+		expect(r.markdown).toBe('Before. Moved here.\n');
+		expect(r.warnings.join(' ')).toMatch(/deletions/);
+	});
+
+	it('keeps right-to-left runs', () => {
+		expect(importDocx(docx(`<w:p><w:r><w:t xml:space="preserve">In Hebrew: </w:t></w:r><w:dir w:val="rtl"><w:r><w:t>שלום</w:t></w:r></w:dir></w:p>`)).markdown).toBe('In Hebrew: שלום\n');
+	});
+
+	it('reads symbols inserted from the Symbol and Wingdings fonts', () => {
+		const sym = (font: string, ch: string) => `<w:r><w:sym w:font="${font}" w:char="${ch}"/></w:r>`;
+		const r = importDocx(docx(`<w:p>${sym('Symbol', 'F061')}${sym('Symbol', 'F0B3')}${sym('Wingdings', 'F0FC')}${sym('Times New Roman', '00A7')}${sym('Webdings', 'F021')}</w:p>`));
+		expect(r.markdown).toBe('α≥✓§\n');
+		expect(r.warnings.join(' ')).toMatch(/symbols/);
+	});
+
+	it('finds the text where the package says it is, not only in word/document.xml', async () => {
+		const files = unzipSync(new Uint8Array((await exportDocx('Moved part.[^1]\n\n[^1]: A note.\n', DEFAULT_EXPORT)).data));
+		files['word/document2.xml'] = files['word/document.xml']!;
+		delete files['word/document.xml'];
+		files['word/_rels/document2.xml.rels'] = files['word/_rels/document.xml.rels']!;
+		delete files['word/_rels/document.xml.rels'];
+		files['_rels/.rels'] = strToU8(strFromU8(files['_rels/.rels']!).replace('word/document.xml', '/word/document2.xml'));
+		const r = importDocx(zipSync(files));
+		expect(r.markdown).toBe('Moved part.[^1]\n\n[^1]: A note.\n');
+	});
+
+	it('keeps lists in footnotes, and says what it left out', () => {
+		const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+		const item = (t: string) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
+		const zip = zipSync({
+			'word/document.xml': strToU8(`<w:document ${ns}><w:body><w:p><w:r><w:t>Text.</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body></w:document>`),
+			'word/footnotes.xml': strToU8(`<w:footnotes ${ns}><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> See:</w:t></w:r></w:p>${item('first')}${item('second')}</w:footnote></w:footnotes>`),
+			'word/numbering.xml': strToU8(`<w:numbering ${ns}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`),
+			'word/comments.xml': strToU8(`<w:comments ${ns}><w:comment w:id="0"><w:p><w:r><w:t>Fix this</w:t></w:r></w:p></w:comment></w:comments>`),
+		});
+		const r = importDocx(zip);
+		expect(r.markdown).toBe('Text.[^1]\n\n[^1]: See:\n\n    - first\n    - second\n');
+		expect(r.warnings).toContain('Comments were left out.');
+	});
+
+	it('leaves a reference to no character as written', () => {
+		expect(importDocx(docx(`<w:p><w:r><w:t>A &#x110000; B</w:t></w:r></w:p>`)).markdown).toBe('A &#x110000; B\n');
+	});
 });
 
 describe('AGLC4 heading hierarchy', () => {

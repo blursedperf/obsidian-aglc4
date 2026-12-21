@@ -3,13 +3,14 @@
  * of its page, numbered by Word, with italics, quotation marks and URLs exactly as written.
  */
 import {
-	AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, LevelFormat,
+	AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, LevelFormat,
 	type IParagraphOptions, Packer, PageNumber, Paragraph, type ParagraphChild, Table, TableCell, TableRow, TextRun, WidthType,
 } from 'docx';
 import { BIBLIOGRAPHY_HEADING, type HeadingScheme, type TopLevel, applyHeadingScheme } from '../layout/headings';
 import { buildBibliography } from '../aglc/bibliography';
 import { NUMBER_SPACE, PAGE, type ParaStyle, type Styles, keepFootnoteTogether, styles, twips } from '../layout/metrics';
-import { type Block, type Inline, type MdDocument, footnoteParagraphs, parseInline, parseMarkdown, plainText, smartenQuotes, superscriptOrdinals, walkBlocks } from './markdown';
+import { type Pictures, pictureLine, pictureSize } from './pictures';
+import { type Block, type Inline, type MdDocument, footnoteParagraphs, parseInline, parseMarkdown, plainText, smartenQuotes, superscriptOrdinals, taskBox, walkBlocks } from './markdown';
 
 export interface ExportOptions {
 	font: string;
@@ -31,6 +32,8 @@ export interface ExportOptions {
 	keepFootnotesTogether?: boolean;
 	/** Add a bibliography of the sources cited in the footnotes, on a new page (AGLC4 r 1.13). */
 	bibliography?: boolean;
+	/** The pictures the note shows on a line of their own, by path (loaded by the plugin; see pictures.ts). */
+	pictures?: Pictures;
 }
 
 export const DEFAULT_EXPORT: ExportOptions = {
@@ -287,15 +290,33 @@ class DocxBuilder {
 						]),
 					}));
 					break;
+				case 'image': {
+					// The picture at its size on the page (docx takes pixels at 96 to the inch), centred; one not loaded is left out.
+					const pic = this.opts.pictures?.[b.path];
+					if (!pic) { this.warnings.push(`The picture ${b.path} could not be read, so it was left out.`); break; }
+					const size = pictureSize(pic);
+					out.push(this.para({
+						alignment: AlignmentType.CENTER,
+						children: [new ImageRun({ type: pic.type, data: pic.data, transformation: { width: Math.round(size.width / 0.75), height: Math.round(size.height / 0.75) }, altText: { name: b.path, description: b.path, title: b.path } })],
+					}));
+					break;
+				}
 				case 'hr':
 					out.push(this.para({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } }, children: [] }));
 					break;
 				case 'list': {
 					const instance = ++this.listInstance;
 					const level = Math.min(8, Math.round(indent / 720));
-					b.items.forEach((item) => {
+					b.items.forEach((item, n) => {
+						const task = b.tasks?.[n];
 						item.forEach((blk, k) => {
-							if (k === 0 && blk.t === 'para') {
+							if (k === 0 && blk.t === 'para' && task != null) {
+								// A task: its box hangs where a bullet would, then a tab to the text.
+								out.push(this.para({
+									indent: { left: (level + 1) * 720, hanging: 360 },
+									children: [new TextRun({ text: `${taskBox(task)}\t` }), ...this.runs(blk.c, {}, inFootnote)],
+								}));
+							} else if (k === 0 && blk.t === 'para') {
 								out.push(this.para({
 									children: this.runs(blk.c, {}, inFootnote),
 									...(b.ordered ? { numbering: { reference: 'aglc-ordered', level, instance } } : { bullet: { level } }),
@@ -345,7 +366,8 @@ class DocxBuilder {
 			styles: {
 				default: {
 					document: {
-						run: { font: this.opts.font, size: pt(st.body.size) },
+						// Australian English, so Word checks spelling as an Australian essay is written ("colour", "judgement").
+						run: { font: this.opts.font, size: pt(st.body.size), language: { value: 'en-AU' } },
 						paragraph: { spacing: { line: Math.round(240 * st.body.multiple), after: twips(st.body.after) } },
 					},
 					footnoteText: {
@@ -401,11 +423,30 @@ export interface DocxResult {
 	warnings: string[];
 }
 
+/**
+ * Text without the characters XML cannot hold (control characters, U+FFFE and U+FFFF, unpaired surrogates). Word
+ * refuses a document with one of them, and they come in with pasted text.
+ */
+export function xmlSafe(s: string): string {
+	return s.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '');
+}
+
+/**
+ * Embeds left after expandEmbeds (a PDF, a database, a picture in the middle of a line), outside code, which Word
+ * export leaves out. Pictures on lines of their own are drawn.
+ */
+const EMBED = /!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]*\)/;
+
 export async function exportDocx(markdown: string, opts: ExportOptions): Promise<DocxResult> {
+	markdown = xmlSafe(markdown);
+	opts = opts.title ? { ...opts, title: xmlSafe(opts.title) } : opts;
 	const doc = prepare(parseMarkdown(markdown), opts, markdown);
 	const builder = new DocxBuilder(doc, opts);
 	// Footnotes are collected while the body is built, so build the body first.
 	const document = builder.build();
 	const data = await Packer.toArrayBuffer(document);
-	return { data, footnotes: builder.footnoteCount, warnings: builder.warnings };
+	const warnings = [...builder.warnings];
+	const rest = markdown.replace(/```[\s\S]*?```|`[^`\n]*`/g, '').split('\n').filter((l) => !pictureLine(l)).join('\n');
+	if (EMBED.test(rest)) warnings.push('Embedded files (other than notes and pictures) were left out of the Word document.');
+	return { data, footnotes: builder.footnoteCount, warnings };
 }

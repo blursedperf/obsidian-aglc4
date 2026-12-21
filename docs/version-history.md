@@ -12,7 +12,7 @@ A version identical to the one before is not saved twice.
 
 ## Seeing and restoring versions
 
-Open the history with **Show version history**, the clock icon in the ribbon, or by right-clicking a note and choosing **Version history**. It shows the active note's versions, newest first, grouped by day, with the number of characters added or removed.
+Open the history with **Show version history**, or by right-clicking a note and choosing **Version history**. It shows the active note's versions, newest first, grouped by day, with the number of characters added or removed.
 
 Select a version to see what restoring it would change: lines it would bring back are green, lines it would remove are red. Then:
 
@@ -23,11 +23,11 @@ Select a version to see what restoring it would change: lines it would bring bac
 
 ## Named versions
 
-Run **Save a named version of this note** (or click the tag icon in the history) to name the current version, such as "Submitted draft" or "Before supervisor's comments". Named versions are never removed.
+Run **Save a named version** (or click the tag icon in the history) to name the current version, such as "Submitted draft" or "Before supervisor's comments". Named versions are never removed.
 
 ## Deleted and renamed notes
 
-The history follows a note when it is renamed or moved. When a note is deleted, its history is kept: run **Restore a deleted note from version history** and choose it from the list to bring it back as last saved.
+The history follows a note when it is renamed or moved. When a note is deleted, its history is kept: run **Restore a deleted note** and choose it from the list to bring it back as last saved.
 
 ## Exported files
 
@@ -41,6 +41,6 @@ Every version from the last day is kept, then one per hour for a month, then one
 
 The history is kept in your vault, in the hidden folder `.aglc-history` (change it with **History folder**). Each version is checked against a fingerprint when it is read, so a damaged version is refused rather than restored, and every file is written so that a crash part-way through cannot damage versions already saved.
 
-It is on the same disk as your notes, so it protects you from mistakes, bad edits and deleted notes, but not from losing the device. For that, back up or sync your vault folder (iCloud, Dropbox, OneDrive, Time Machine): the history is backed up with it. Obsidian Sync does not sync hidden folders, so with Obsidian Sync the history stays on each device.
+It is on the same disk as your notes, so it protects you from mistakes, bad edits and deleted notes, but not from losing the device. For that, back up or sync your vault folder (iCloud, Dropbox, OneDrive, Time Machine): the history is backed up with it.
 
 By default history is kept for every note. **Keep history of** can limit it to the notes the plugin works in ([notes](notes.md)). Turn it off with **Keep version history**.

@@ -16,8 +16,11 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 
 function decode(s: string): string {
 	return s.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (m, e: string) => {
-		if (e.startsWith('#x')) return String.fromCodePoint(parseInt(e.slice(2), 16));
-		if (e.startsWith('#')) return String.fromCodePoint(parseInt(e.slice(1), 10));
+		// A reference to no character at all (past U+10FFFF) is left as written rather than stopping the import.
+		if (e.startsWith('#')) {
+			const code = e.startsWith('#x') ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+		}
 		return ENTITIES[e] ?? m;
 	});
 }

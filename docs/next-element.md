@@ -16,7 +16,7 @@ The kinds of source:
 
 | Group | Kinds |
 | --- | --- |
-| Cases | Reported case; medium neutral citation; unreported case without one |
+| Cases | Reported case; case in a CCH report, by unique reference (`¶81-161`); medium neutral citation; unreported case without one |
 | Legislation and parliament | Act; *Constitution*; Bill; explanatory memorandum; parliamentary debates (Hansard); parliamentary committee report; submission to an inquiry |
 | Government, law reform and inquiry reports | Government report (a department or agency); Productivity Commission inquiry report (final); Productivity Commission draft report; interim report; final report; royal commission report; law reform commission report; issues or discussion paper |
 | Books, articles and theses | Journal article; book; chapter in an edited book |

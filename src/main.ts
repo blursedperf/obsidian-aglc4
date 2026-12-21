@@ -1,4 +1,4 @@
-import { type App, type Editor, MarkdownView, type Menu, Modal, Notice, Platform, Plugin, Setting, SuggestModal, type TAbstractFile, TFile, type WorkspaceLeaf, normalizePath } from 'obsidian';
+import { type App, type Editor, MarkdownView, type Menu, Modal, Notice, Platform, Plugin, Setting, SuggestModal, type TAbstractFile, TFile, type WorkspaceLeaf, normalizePath, setIcon } from 'obsidian';
 import type { EditorView } from '@codemirror/view';
 import { type DocumentAnalysis, analyseDocument, applyFixes } from './aglc/document';
 import { suggestNext } from './aglc/citation';
@@ -12,10 +12,14 @@ import { MaterialModal, NextElementModal, NextElementSuggest, footnoteTextBefore
 import { insertTemplate, placeholderExtension } from './editor/snippet';
 import { type ExportOptions, exportDocx } from './export/docx';
 import { exportHtml } from './export/html';
+import { type Pictures, pictureLine } from './export/pictures';
+import { expandEmbeds, pagePicture } from './export/embeds';
+import { ask } from './ui';
 import { PAGE_PREVIEW_VIEW, PagePreviewView } from './layout/view';
 import { importDocx } from './import/docx';
+import { assignmentTemplate, withAssignmentProperties } from './template';
 import { HistoryManager } from './history/manager';
-import { ON_PROPERTY, noteEnabled, noteSettings } from './scope';
+import { ON_PROPERTY, headingsNumbered, noteEnabled, noteSettings } from './scope';
 import { EXAMPLE_ESSAY, EXAMPLE_NAME } from './example';
 import { CUSTOM_SET_PROPERTY, PROMPTS_PROPERTY, findSet, outline, parseCustomSet, setToNote } from './prompts/engine';
 import { BUILT_IN_SETS, type PromptSet } from './prompts/sets';
@@ -36,6 +40,22 @@ function replaceText(editor: Editor, next: string): void {
 	const change = minimalChange(current, next);
 	if (!change) return;
 	editor.replaceRange(change.insert, editor.offsetToPos(change.from), editor.offsetToPos(change.to));
+}
+
+/** The footnote pane's share of the height it splits with its note: a strip, as in Word. */
+const FOOTNOTE_PANE_SHARE = 0.28;
+
+/**
+ * Give `below` (a pane just split off under `above`) `share` of their height. Obsidian has no public way to size
+ * a split: this uses its panes' setDimension, and leaves the split even if that is not there.
+ */
+function shrinkBelow(above: WorkspaceLeaf, below: WorkspaceLeaf, share: number): void {
+	type Sized = { setDimension?: (percent: number) => void };
+	const a = above.parent as unknown as Sized | null;
+	const b = below.parent as unknown as Sized | null;
+	if (!a || !b || a === b || typeof a.setDimension !== 'function' || typeof b.setDimension !== 'function') return;
+	a.setDimension((1 - share) * 100);
+	b.setDimension(share * 100);
 }
 
 /** Offers a choice of actions. */
@@ -66,7 +86,7 @@ class ChoiceModal extends Modal {
 class DeletedModal extends SuggestModal<Entry> {
 	constructor(app: App, private entries: Entry[], private onChoose: (e: Entry) => void) {
 		super(app);
-		this.setPlaceholder('Restore a deleted note from version history');
+		this.setPlaceholder('Restore a deleted note');
 	}
 
 	getSuggestions(query: string): Entry[] {
@@ -82,28 +102,6 @@ class DeletedModal extends SuggestModal<Entry> {
 
 	onChooseSuggestion(e: Entry): void {
 		this.onChoose(e);
-	}
-}
-
-/** Asks before an action that replaces text. */
-class ConfirmModal extends Modal {
-	constructor(app: App, title: string, private message: string, private action: string, private onConfirm: () => void) {
-		super(app);
-		this.setTitle(title);
-	}
-
-	onOpen() {
-		this.contentEl.createEl('p', { text: this.message });
-		new Setting(this.contentEl)
-			.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()))
-			.addButton((b) => b.setButtonText(this.action).setCta().onClick(() => {
-				this.close();
-				this.onConfirm();
-			}));
-	}
-
-	onClose() {
-		this.contentEl.empty();
 	}
 }
 
@@ -136,16 +134,19 @@ class IssueModal extends SuggestModal<Issue> {
 	}
 }
 
+type ExportFormat = 'docx' | 'html';
+
 export default class Aglc4Plugin extends Plugin {
 	settings: Aglc4Settings = DEFAULT_SETTINGS;
 	private statusEl: HTMLElement | null = null;
 	private lastFile: TFile | null = null;
 	/** Prompt sets defined in notes, by path. */
 	private customSets = new Map<string, PromptSet>();
-	private lastAnalysis: DocumentAnalysis | null = null;
 	readonly history = new HistoryManager(this.app, () => this.settings, (file) => this.settings.historyScope === 'all' || this.enabledFor(file));
 	/** True while the status bar shows that the active note is off. */
 	private statusOff = false;
+	/** The bottom bar's Preview button, shown while an AGLC4 note (or its page preview) has the focus. */
+	private previewBtn: HTMLElement | null = null;
 
 	async onload() {
 		await this.loadSettings();
@@ -168,13 +169,18 @@ export default class Aglc4Plugin extends Plugin {
 			returnFromFootnote: (view, finished) => this.returnFromFootnote(view, finished),
 			vimMode: () => this.vimMode(),
 			promptSet: (path) => this.promptSetFor(path),
+			cursorMoved: (view) => this.cursorMoved(view),
+			editFootnote: (view, offset) => this.editFootnote(view, offset),
 		};
 		this.registerEditorExtension([buildExtension(host), guideExtension(host), placeholderExtension]);
 		this.registerEditorSuggest(new NextElementSuggest(this.app, () => this.settings, (file) => this.enabledFor(file)));
 		// A note's properties decide whether the plugin works in it, and its style.
 		this.registerEvent(this.app.metadataCache.on('changed', (file, data, cache) => {
 			if (cache.frontmatter?.[CUSTOM_SET_PROPERTY] !== undefined || this.customSets.has(file.path)) this.readCustomSet(file, data, cache.frontmatter);
-			if (file !== this.app.workspace.getActiveFile()) return;
+			// Any note open in an editor, not only the active one: a new note's properties can arrive just before it
+			// becomes active, and its headings would stay unnumbered until the next edit.
+			const open = this.app.workspace.getLeavesOfType('markdown').some((l) => l.view instanceof MarkdownView && l.view.file === file);
+			if (!open && file !== this.app.workspace.getActiveFile()) return;
 			this.refreshEditors();
 			for (const leaf of this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW)) {
 				if (leaf.view instanceof PagePreviewView) leaf.view.rerender();
@@ -183,8 +189,10 @@ export default class Aglc4Plugin extends Plugin {
 
 		this.statusEl = this.addStatusBarItem();
 		this.statusEl.addClass('aglc-status', 'mod-clickable');
+		this.statusEl.setAttribute('role', 'button');
+		this.statusEl.setAttribute('tabindex', '0');
 		this.statusEl.setAttribute('aria-label', 'Show AGLC4 problems in this note');
-		this.registerDomEvent(this.statusEl, 'click', () => {
+		const statusClick = () => {
 			const file = this.app.workspace.getActiveFile();
 			if (this.statusOff && this.isMarkdown(file)) {
 				void this.setNoteEnabled(file, true);
@@ -192,15 +200,40 @@ export default class Aglc4Plugin extends Plugin {
 			}
 			const editor = this.activeEditor();
 			if (editor) this.showIssues(editor);
+		};
+		this.registerDomEvent(this.statusEl, 'click', statusClick);
+		this.registerDomEvent(this.statusEl, 'keydown', (e: KeyboardEvent) => {
+			if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statusClick(); }
 		});
 		this.updateStatusVisibility();
 
-		this.registerView(PAGE_PREVIEW_VIEW, (leaf) => new PagePreviewView(leaf, { exportOptions: (file) => this.exportOptions(file) }));
-		this.addRibbonIcon('book-open', 'Open AGLC4 page preview', () => { void this.openPreview(); });
+		this.previewBtn = this.addStatusBarItem();
+		this.previewBtn.addClass('mod-clickable', 'aglc-status-preview');
+		this.previewBtn.setAttribute('role', 'button');
+		this.previewBtn.setAttribute('tabindex', '0');
+		setIcon(this.previewBtn.createSpan({ cls: 'status-bar-item-icon' }), 'files');
+		this.previewBtn.createSpan({ text: 'Preview' });
+		this.previewBtn.hide();
+		this.registerDomEvent(this.previewBtn, 'click', () => { void this.togglePreview(); });
+		this.registerDomEvent(this.previewBtn, 'keydown', (e: KeyboardEvent) => {
+			if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void this.togglePreview(); }
+		});
+
+		this.registerView(PAGE_PREVIEW_VIEW, (leaf) => new PagePreviewView(leaf, {
+			forPages: (file, markdown) => this.forPages(file, markdown),
+			enabled: (file) => this.enabledFor(file),
+			open: (file, offset, inNote) => { void this.openAt(file, offset, inNote); },
+		}));
+		this.addRibbonIcon('files', 'Show or hide AGLC4 page preview', () => { void this.togglePreview(); });
 
 		this.addCommands();
 
-		this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.onLeafChange(); }));
+		this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.onLeafChange(); this.updatePreviewButton(); this.updateStatusVisibility(); }));
+		// Turning AGLC4 on or off for a note (its "aglc" property) shows or hides the Preview button.
+		this.registerEvent(this.app.metadataCache.on('changed', (file: TFile) => { if (file === this.app.workspace.getActiveFile()) this.updatePreviewButton(); }));
+		// The footnote pane serves one note: it closes when that note is closed or another opens in its place.
+		this.registerEvent(this.app.workspace.on('layout-change', () => { this.checkFootnotePane(); this.updatePreviewButton(); }));
+		this.registerEvent(this.app.workspace.on('file-open', () => this.checkFootnotePane()));
 		this.registerEvent(this.app.workspace.on('file-menu', (menu: Menu, file: TAbstractFile) => {
 			if (file instanceof TFile && file.extension === 'docx') {
 				menu.addItem((item) => item.setTitle('Import as note with AGLC4 footnotes').setIcon('file-input').onClick(() => {
@@ -210,6 +243,8 @@ export default class Aglc4Plugin extends Plugin {
 			}
 			if (!this.isMarkdown(file)) return;
 			menu.addItem((item) => item.setTitle('Version history').setIcon('history').onClick(() => { void this.openHistory(file); }));
+			// The exports are for notes AGLC4 is on for.
+			if (!this.enabledFor(file)) return;
 			menu.addItem((item) => item.setTitle('Export to Word with AGLC4 footnotes').setIcon('file-output').onClick(() => { void this.exportFile(file, 'docx'); }));
 			menu.addItem((item) => item.setTitle('Export to HTML with AGLC4 footnotes').setIcon('file-code').onClick(() => { void this.exportFile(file, 'html'); }));
 		}));
@@ -221,6 +256,8 @@ export default class Aglc4Plugin extends Plugin {
 			this.customSets.set(file.path, { ...set, path: file.path, sources: [file.path], description: `Custom prompt set (${file.path})` });
 		}));
 		this.app.workspace.onLayoutReady(() => {
+			this.updatePreviewButton();
+			this.updateStatusVisibility();
 			this.lastFile = this.app.workspace.getActiveFile();
 			void this.loadCustomSets();
 		});
@@ -268,7 +305,7 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'tidy-footnotes',
-			name: 'Move footnotes to the bottom and renumber',
+			name: 'Tidy and renumber footnotes',
 			editorCallback: (editor, ctx) => {
 				const r = tidyFootnotes(editor.getValue(), { renumber: this.settings.renumber, convertInline: this.settings.convertInline });
 				if (r.unsafe) {
@@ -286,12 +323,12 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'show-issues',
-			name: 'List AGLC4 problems in this note',
+			name: 'List AGLC4 problems',
 			editorCallback: (editor) => this.showIssues(editor),
 		});
 		this.addCommand({
 			id: 'fix-all',
-			name: 'Fix all automatically fixable problems',
+			name: 'Fix all fixable AGLC4 problems',
 			editorCallback: (editor, ctx) => {
 				const text = editor.getValue();
 				let current = text;
@@ -316,7 +353,7 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'choose-paragraph-prompts',
-			name: 'Choose paragraph prompts for this note',
+			name: 'Choose paragraph prompts',
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				if (!this.isMarkdown(file)) return false;
@@ -337,21 +374,42 @@ export default class Aglc4Plugin extends Plugin {
 		guideCommand('guide-next-sentence', 'Paragraph guide: next sentence', { type: 'sentence', step: 1 });
 		guideCommand('guide-previous-sentence', 'Paragraph guide: previous sentence', { type: 'sentence', step: -1 });
 		guideCommand('guide-other-sentence', 'Paragraph guide: another kind of sentence', { type: 'alternative', step: 1 });
-		guideCommand('guide-next-paragraph', 'Paragraph guide: next paragraph guide', { type: 'guide', step: 1 });
-		guideCommand('guide-previous-paragraph', 'Paragraph guide: previous paragraph guide', { type: 'guide', step: -1 });
+		guideCommand('guide-next-paragraph', 'Paragraph guide: next paragraph', { type: 'guide', step: 1 });
+		guideCommand('guide-previous-paragraph', 'Paragraph guide: previous paragraph', { type: 'guide', step: -1 });
 		this.addCommand({
 			id: 'new-legal-essay',
-			name: 'New legal essay or problem answer',
+			name: 'New essay or problem answer',
 			callback: () => this.newLegalEssay(),
 		});
 		this.addCommand({
 			id: 'copy-prompt-set',
-			name: 'Copy a prompt set to edit as your own',
+			name: 'Copy a prompt set to edit',
 			callback: () => this.copyPromptSet(),
+		});
+		// The AGLC4 assignment template: a new note with every property the plugin reads, or those properties added
+		// to the note open (a property it already has keeps its value).
+		this.addCommand({
+			id: 'new-assignment',
+			name: 'New AGLC4 assignment',
+			callback: () => { void this.newAssignment(); },
+		});
+		this.addCommand({
+			id: 'make-assignment',
+			name: 'Make this note an AGLC4 assignment',
+			editorCheckCallback: (checking, editor, ctx) => {
+				if (!ctx.file) return false;
+				if (!checking) {
+					const file = ctx.file;
+					void this.app.vault.process(file, (text) => withAssignmentProperties(text)).then(() => {
+						new Notice(`${file.basename} is an AGLC4 assignment: its properties set its AGLC4 style.`);
+					});
+				}
+				return true;
+			},
 		});
 		this.addCommand({
 			id: 'create-example-essay',
-			name: 'Create example essay',
+			name: 'Create AGLC4 example essay',
 			callback: () => { void this.createExampleEssay(); },
 		});
 		this.addCommand({
@@ -381,7 +439,7 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'save-named-version',
-			name: 'Save a named version of this note',
+			name: 'Save a named version',
 			editorCallback: (editor, ctx) => {
 				const file = ctx.file;
 				if (!file) return;
@@ -389,19 +447,19 @@ export default class Aglc4Plugin extends Plugin {
 				new PromptModal(this.app, 'Name this version', 'Name', '', (name) => {
 					if (!name.trim()) return;
 					void this.history.snapshot(file.path, text, { name: name.trim() }).then((ok) => {
-						new Notice(ok ? `Version "${name.trim()}" saved.` : 'Version history is turned off in settings.');
+						new Notice(ok ? `Version “${name.trim()}” saved.` : 'Version history is turned off in settings.');
 					});
 				}).open();
 			},
 		});
 		this.addCommand({
 			id: 'restore-deleted-note',
-			name: 'Restore a deleted note from version history',
+			name: 'Restore a deleted note',
 			callback: () => { void this.restoreDeleted(); },
 		});
 		this.addCommand({
 			id: 'insert-bibliography',
-			name: 'Insert bibliography of cited sources',
+			name: 'Insert bibliography',
 			editorCallback: (editor, ctx) => {
 				const r = withBibliography(editor.getValue(), this.settings.aglcTopLevel);
 				if (!r) {
@@ -417,18 +475,16 @@ export default class Aglc4Plugin extends Plugin {
 					apply();
 					return;
 				}
-				new ConfirmModal(
-					this.app,
-					'Replace the bibliography?',
-					'This note already has a bibliography. Replace it with one listing the sources cited in the footnotes? Entries you added or edited by hand will be lost (Undo restores them).',
-					'Replace',
-					apply,
-				).open();
+				ask(this.app, {
+					title: 'Replace the bibliography?',
+					message: 'This note already has a bibliography. Replace it with one listing the sources cited in the footnotes? Entries you added or edited by hand will be lost (Undo restores them).',
+					choices: { text: 'Replace', danger: true, run: apply },
+				});
 			},
 		});
 		this.addCommand({
 			id: 'return-from-footnote',
-			name: 'Return from footnote to its reference',
+			name: 'Return to footnote reference',
 			editorCheckCallback: (checking, editor) => {
 				const cm = cmOf(editor);
 				if (!cm || referenceFor(editor.getValue(), editor.posToOffset(editor.getCursor())) === null) return false;
@@ -438,8 +494,8 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'jump-footnote',
-			name: 'Jump between footnote and its reference',
-			editorCallback: (editor) => this.jumpFootnote(editor),
+			name: 'Jump between footnote and reference',
+			editorCallback: (editor) => { void this.jumpFootnote(editor); },
 		});
 		this.addCommand({
 			id: 'import-docx',
@@ -448,8 +504,17 @@ export default class Aglc4Plugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'page-preview',
-			name: 'Open page preview',
-			callback: () => { void this.openPreview(); },
+			name: 'Show or hide AGLC4 page preview',
+			callback: () => { void this.togglePreview(); },
+		});
+		this.addCommand({
+			id: 'close-footnote-pane',
+			name: 'Close footnote pane',
+			checkCallback: (checking) => {
+				if (!this.isOpen(this.footnotePane)) return false;
+				if (!checking) this.closeFootnotePane(true);
+				return true;
+			},
 		});
 		this.addCommand({
 			id: 'export-docx',
@@ -478,7 +543,6 @@ export default class Aglc4Plugin extends Plugin {
 	private report(analysis: DocumentAnalysis | null, next: string | null, view: EditorView) {
 		const editor = this.activeEditor();
 		if (!editor || cmOf(editor) !== view) return;
-		this.lastAnalysis = analysis;
 		this.statusOff = analysis === null;
 		if (!this.statusEl || !this.settings.statusBar) return;
 		this.statusEl.toggleClass('aglc-status-off', analysis === null);
@@ -492,17 +556,47 @@ export default class Aglc4Plugin extends Plugin {
 		const count = (s: Issue['severity']) => analysis.issues.filter((i) => i.severity === s).length;
 		const errors = count('error');
 		const warnings = count('warning');
-		const parts: string[] = [];
-		if (analysis.notes.length > 0 || analysis.issues.length > 0) {
-			parts.push(errors + warnings === 0 ? 'AGLC4 ✓' : `AGLC4 ${errors > 0 ? `${errors}✕` : ''}${errors > 0 && warnings > 0 ? ' ' : ''}${warnings > 0 ? `${warnings}⚠` : ''}`);
-		}
-		if (next) parts.push(`next: ${next}`);
-		this.statusEl.setText(parts.join(' · '));
+		// Each reading an icon and its figure, spaced apart, as the rest of the status bar has.
+		const el = this.statusEl;
+		el.empty();
+		const part = (icon: string | null, text: string, cls = '') => {
+			const p = el.createSpan({ cls: `status-bar-part ${cls}`.trim() });
+			if (icon) setIcon(p.createSpan({ cls: 'status-bar-item-icon' }), icon);
+			p.createSpan({ text });
+		};
+		// Always shown in a note AGLC4 works in, so it does not come and go: a tick when there is nothing to fix.
+		part(null, 'AGLC4');
+		if (errors + warnings === 0) part('check', '', 'aglc-status-clean');
+		if (errors > 0) part('circle-x', String(errors), 'aglc-status-error-count');
+		if (warnings > 0) part('triangle-alert', String(warnings), 'aglc-status-warning-count');
+		if (errors + warnings > 0) el.setAttribute('aria-label', `Show AGLC4 problems in this note: ${errors} ${errors === 1 ? 'error' : 'errors'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`);
+		if (next) part(null, `next: ${next}`, 'aglc-status-next');
 		this.statusEl.toggleClass('aglc-status-errors', errors > 0);
 	}
 
+	/**
+	 * Show the Preview button while an AGLC4 note has the focus, or its page preview does (so the button can hide
+	 * it again); mark it pressed while the preview is open.
+	 */
+	private updatePreviewButton() {
+		const btn = this.previewBtn;
+		if (!btn) return;
+		const view = this.app.workspace.activeLeaf?.view;
+		const open = this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW).length > 0;
+		const show = (view instanceof MarkdownView && this.enabledFor(view.file)) || (open && view instanceof PagePreviewView);
+		btn.toggle(show);
+		btn.toggleClass('is-active', open);
+		btn.setAttribute('aria-pressed', String(open));
+		btn.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} the page preview`);
+	}
+
+	/**
+	 * Shown only while a note, or the page preview, has the focus: in a planner, database or PDF the counts would
+	 * be another note's.
+	 */
 	private updateStatusVisibility() {
-		this.statusEl?.toggle(this.settings.statusBar);
+		const view = this.app.workspace.activeLeaf?.view;
+		this.statusEl?.toggle(this.settings.statusBar && (view instanceof MarkdownView || view instanceof PagePreviewView));
 	}
 
 	private showIssues(editor: Editor) {
@@ -602,15 +696,22 @@ export default class Aglc4Plugin extends Plugin {
 		if (!file) return null;
 		// The pane loads the note from disk: save the reference just inserted first.
 		await main.save();
+		this.openingPane = true;
 		let pane = this.footnotePane;
-		if (!this.isOpen(pane) || pane === main.leaf) {
-			pane = this.app.workspace.createLeafBySplit(main.leaf, 'horizontal');
-			this.footnotePane = pane;
+		try {
+			if (!this.isOpen(pane) || pane === main.leaf) {
+				pane = this.app.workspace.createLeafBySplit(main.leaf, 'horizontal');
+				this.footnotePane = pane;
+				shrinkBelow(main.leaf, pane, FOOTNOTE_PANE_SHARE);
+			}
+			if (!(pane.view instanceof MarkdownView) || pane.view.file !== file) {
+				await pane.openFile(file, { active: false });
+			}
+			this.footnoteMain = main.leaf;
+			this.footnoteFile = file;
+		} finally {
+			this.openingPane = false;
 		}
-		if (!(pane.view instanceof MarkdownView) || pane.view.file !== file) {
-			await pane.openFile(file, { active: false });
-		}
-		this.footnoteMain = main.leaf;
 		const view = pane.view;
 		if (!(view instanceof MarkdownView)) return null;
 		this.app.workspace.setActiveLeaf(pane, { focus: true });
@@ -627,11 +728,7 @@ export default class Aglc4Plugin extends Plugin {
 	 * in the footnote pane, the pane closes if the setting says so.
 	 */
 	private returnFromFootnote(cm: EditorView, finished: boolean): boolean {
-		let source: MarkdownView | null = null;
-		this.app.workspace.iterateAllLeaves((leaf) => {
-			if (!source && leaf.view instanceof MarkdownView && cmOf(leaf.view.editor) === cm) source = leaf.view;
-		});
-		const view = source as MarkdownView | null;
+		const view = this.viewOf(cm);
 		if (!view) return false;
 		const text = view.editor.getValue();
 		const ref = referenceFor(text, view.editor.posToOffset(view.editor.getCursor()));
@@ -649,13 +746,121 @@ export default class Aglc4Plugin extends Plugin {
 		target.editor.setCursor(pos);
 		target.editor.scrollIntoView({ from: pos, to: pos }, true);
 		target.editor.focus();
-		if (fromPane && finished && this.settings.closeFootnotePane) {
-			const pane = this.footnotePane;
-			this.footnotePane = null;
-			// Close after Enter's key handling has finished, so the keystroke does not reach the closed pane.
-			window.setTimeout(() => pane?.detach(), 0);
-		}
+		if (fromPane && finished && this.settings.closeFootnotePane) this.closeFootnotePane(false);
 		return true;
+	}
+
+	/** True while the footnote pane is being opened, when its note is not in it yet. */
+	private openingPane = false;
+
+	/**
+	 * Close the footnote pane. Closing waits until the key that asked for it has been handled, so the keystroke
+	 * does not reach the closed pane; `focusMain` puts the keyboard back in the note's main pane.
+	 */
+	private closeFootnotePane(focusMain: boolean) {
+		const pane = this.footnotePane;
+		const main = this.footnoteMain;
+		this.footnotePane = null;
+		this.footnoteMain = null;
+		this.footnoteFile = null;
+		if (focusMain && this.isOpen(main)) this.app.workspace.setActiveLeaf(main, { focus: true });
+		window.setTimeout(() => pane?.detach(), 0);
+	}
+
+	/** The note the footnote pane was opened for. */
+	private footnoteFile: TFile | null = null;
+
+	/**
+	 * Close the footnote pane once the note it serves has closed, or another note has opened in its place. A pane
+	 * where you opened another note yourself (by a link, say) is left open as an ordinary pane: it is just no longer
+	 * the footnote pane.
+	 */
+	private checkFootnotePane() {
+		const pane = this.footnotePane;
+		if (this.openingPane || !pane) return;
+		const forget = () => { this.footnotePane = null; this.footnoteMain = null; this.footnoteFile = null; };
+		if (!this.isOpen(pane)) { forget(); return; }
+		const main = this.footnoteMain;
+		const paneFile = pane.view instanceof MarkdownView ? pane.view.file : null;
+		const mainFile = this.isOpen(main) && main.view instanceof MarkdownView ? main.view.file : null;
+		if (paneFile !== this.footnoteFile) { forget(); return; }
+		if (!mainFile || mainFile !== paneFile) this.closeFootnotePane(false);
+	}
+
+	/** The markdown view whose editor is `cm`. */
+	private viewOf(cm: EditorView): MarkdownView | null {
+		let found: MarkdownView | null = null;
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (!found && leaf.view instanceof MarkdownView && cmOf(leaf.view.editor) === cm) found = leaf.view;
+		});
+		return found;
+	}
+
+	private cursorTimer: number | null = null;
+
+	/**
+	 * The cursor moved in an editor the user is working in: show the place in the page preview, and when it is
+	 * on a footnote number in the note's main pane, show that footnote in the footnote pane.
+	 */
+	private cursorMoved(cm: EditorView) {
+		if (this.cursorTimer !== null) window.clearTimeout(this.cursorTimer);
+		this.cursorTimer = window.setTimeout(() => {
+			this.cursorTimer = null;
+			const view = this.viewOf(cm);
+			const file = view?.file;
+			if (!view || !file || !this.enabledFor(file)) return;
+			const text = view.editor.getValue();
+			const offset = view.editor.posToOffset(view.editor.getCursor());
+			for (const leaf of this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW)) {
+				if (leaf.view instanceof PagePreviewView) leaf.view.follow(file, text, offset);
+			}
+			const pane = this.footnotePane;
+			if (view.leaf !== this.footnoteMain || !this.isOpen(pane) || !(pane.view instanceof MarkdownView) || pane.view.file !== file) return;
+			const scan = scanFootnotes(text);
+			const ref = scan.refs.find((r) => offset >= r.from && offset <= r.to);
+			const def = ref ? scan.notes.find((n) => n.label === ref.label)?.def : null;
+			if (!def) return;
+			// Scroll the pane to the footnote without taking the keyboard from the text.
+			const ed = pane.view.editor;
+			ed.scrollIntoView({ from: ed.offsetToPos(def.from), to: ed.offsetToPos(def.to) }, true);
+		}, 120);
+	}
+
+	/** Edit the footnote whose text starts at `offset`, from a footnote number's hover box in `cm`. */
+	private editFootnote(cm: EditorView, offset: number) {
+		const view = this.viewOf(cm);
+		if (!view?.file) return;
+		void this.openAt(view.file, offset, true, view);
+	}
+
+	/**
+	 * Go to `offset` in `file`: in the footnote pane when it is a footnote's text and footnotes are written
+	 * there, otherwise in the note's main pane (opening the note if it is not open).
+	 */
+	private async openAt(file: TFile, offset: number, inNote: boolean, from?: MarkdownView) {
+		let main: MarkdownView | null = from && from.leaf !== this.footnotePane ? from : null;
+		if (!main && this.isOpen(this.footnoteMain) && this.footnoteMain.view instanceof MarkdownView && this.footnoteMain.view.file === file) main = this.footnoteMain.view;
+		if (!main) {
+			this.app.workspace.iterateAllLeaves((leaf) => {
+				if (!main && leaf !== this.footnotePane && leaf.view instanceof MarkdownView && leaf.view.file === file) main = leaf.view;
+			});
+		}
+		if (!main) {
+			const leaf = this.app.workspace.getLeaf(false);
+			await leaf.openFile(file);
+			main = leaf.view instanceof MarkdownView ? leaf.view : null;
+		}
+		const view: MarkdownView | null = main;
+		if (!view) return;
+		if (inNote && this.settings.footnoteEditing === 'pane' && !Platform.isPhone) {
+			await this.showInFootnotePane(view, offset);
+			return;
+		}
+		const pos = view.editor.offsetToPos(offset);
+		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+		view.editor.setCursor(pos);
+		view.editor.scrollIntoView({ from: pos, to: pos }, true);
+		view.editor.focus();
 	}
 
 	private vimMode(): boolean {
@@ -663,13 +868,20 @@ export default class Aglc4Plugin extends Plugin {
 		return vault.getConfig?.('vimMode') === true;
 	}
 
-	private jumpFootnote(editor: Editor) {
+	/**
+	 * From a footnote to its reference, or from the text to the footnote of the reference at or before the
+	 * cursor. With the footnote pane in use, the footnote is shown there and the reference in the main pane.
+	 */
+	private async jumpFootnote(editor: Editor) {
 		const text = editor.getValue();
 		const offset = editor.posToOffset(editor.getCursor());
 		const scan = scanFootnotes(text);
 		const ctx = footnoteAt(text, offset, scan);
+		const cm = cmOf(editor);
+		const view = cm ? this.viewOf(cm) : null;
 		let target: number | null = null;
 		if (ctx && !ctx.inline) {
+			if (cm && view?.leaf === this.footnotePane && this.returnFromFootnote(cm, false)) return;
 			const note = scan.notes.find((n) => n.def && n.def.contentFrom === ctx.contentFrom);
 			if (note?.refs[0]) target = note.refs[0].to;
 		} else {
@@ -677,6 +889,10 @@ export default class Aglc4Plugin extends Plugin {
 				?? [...scan.refs].reverse().find((r) => r.to <= offset);
 			const note = ref ? scan.notes.find((n) => n.label === ref.label) : null;
 			if (note?.def) target = note.def.to;
+			if (note?.def && view?.file && view.leaf !== this.footnotePane && this.settings.footnoteEditing === 'pane' && !Platform.isPhone && this.enabledFor(view.file)) {
+				await this.showInFootnotePane(view, note.def.to);
+				return;
+			}
 		}
 		if (target === null) {
 			new Notice('No footnote here.');
@@ -718,10 +934,16 @@ export default class Aglc4Plugin extends Plugin {
 		} else {
 			// Not open anywhere: the change cannot be undone in an editor, so it is only made once the
 			// text before it is safely in the version history (or history is off).
-			const before = await this.app.vault.read(previous);
-			if (tidy(before) === before) return;
-			if (this.history.enabled && !(await this.history.snapshot(previous.path, before, { label: 'Before tidying footnotes' }))) return;
-			await this.app.vault.process(previous, tidy);
+			try {
+				const before = await this.app.vault.read(previous);
+				if (tidy(before) === before) return;
+				if (this.history.enabled && !(await this.history.snapshot(previous.path, before, { label: 'Before tidying footnotes' }))) return;
+				await this.app.vault.process(previous, tidy);
+			} catch (e) {
+				// Deleted as it was left (closed and deleted at once): nothing to tidy, and nothing went wrong.
+				if (!this.app.vault.getAbstractFileByPath(previous.path) || !(await this.app.vault.adapter.exists(previous.path).catch(() => true))) return;
+				throw e;
+			}
 		}
 	}
 
@@ -739,27 +961,43 @@ export default class Aglc4Plugin extends Plugin {
 		input.click();
 	}
 
-	private async importWord(data: Uint8Array, name: string, folder: string) {
-		let result;
+	/**
+	 * Import a Word document as a note. It is read first (so a file that cannot be read is said so at once), then
+	 * the question: is it an AGLC4 assignment? If so the note gets every AGLC4 property, as the AGLC4 assignment
+	 * template has them; if not, none, and it follows "Use AGLC4 in" as any note does. Cancel imports nothing.
+	 */
+	private importWord(data: Uint8Array, name: string, folder: string) {
+		let result: ReturnType<typeof importDocx>;
 		try {
 			result = importDocx(data);
 		} catch (e) {
 			new Notice(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
 			return;
 		}
+		new ChoiceModal(
+			this.app,
+			'Is this an AGLC4 assignment?',
+			`An assignment gets every AGLC4 property (headings, bibliography, font, line spacing, page numbers and the rest), set to the defaults with AGLC4 headings, ready to change for this assignment, and AGLC4 checks it whatever “Use AGLC4 in” says. ${result.footnotes} ${result.footnotes === 1 ? 'footnote' : 'footnotes'} found.`,
+			[
+				{ label: 'Not an assignment', action: () => { void this.writeImport(result, name, folder, false); } },
+				{ label: 'AGLC4 assignment', cta: true, action: () => { void this.writeImport(result, name, folder, true); } },
+			],
+		).open();
+	}
+
+	private async writeImport(result: ReturnType<typeof importDocx>, name: string, folder: string, assignment: boolean) {
 		const base = normalizePath(`${folder}/${name.replace(/[\\/:*?"<>|#^[\]]/g, ' ').trim() || 'Imported document'}`);
 		let path = `${base}.md`;
 		for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${base} ${n}.md`;
-		// An imported document is an assignment: mark it, so the plugin works in it whatever "Use AGLC4 in" is.
-		const markdown = result.markdown.startsWith('---\n') ? result.markdown.replace(/^---\n/, `---\n${ON_PROPERTY}: true\n`) : `---\n${ON_PROPERTY}: true\n---\n\n${result.markdown}`;
+		const markdown = assignment ? withAssignmentProperties(result.markdown) : result.markdown;
 		const file = await this.app.vault.create(path, markdown);
 		await this.app.workspace.getLeaf('tab').openFile(file);
 
 		const problems = analyseDocument(result.markdown, { disabled: new Set(this.settings.disabledRules), showInfo: false }).issues.length;
 		const lines = [`Imported ${file.basename} with ${result.footnotes} ${result.footnotes === 1 ? 'footnote' : 'footnotes'}.`];
-		if (problems > 0) lines.push(`${problems} AGLC4 ${problems === 1 ? 'problem' : 'problems'} found: run "List AGLC4 problems in this note".`);
+		if (problems > 0) lines.push(`${problems} AGLC4 ${problems === 1 ? 'problem' : 'problems'} found: run “List AGLC4 problems”.`);
 		if (result.numberedHeadings > 0) {
-			lines.push(this.settings.headingScheme === 'aglc'
+			lines.push(assignment || this.settings.headingScheme === 'aglc'
 				? 'Heading numbers were removed: AGLC4 headings number them automatically.'
 				: 'Heading numbers were removed. To number headings I, A, 1, (a), (i), choose AGLC4 headings in settings.');
 		}
@@ -770,15 +1008,31 @@ export default class Aglc4Plugin extends Plugin {
 	// -----------------------------------------------------------------------------------------------------
 	// Page preview
 
-	private async openPreview() {
-		const existing = this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW)[0];
-		if (existing) {
-			await this.app.workspace.revealLeaf(existing);
+	/** Close the page preview if it is open; otherwise open it beside the note. */
+	private async togglePreview() {
+		const existing = this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW);
+		if (existing.length > 0) {
+			for (const leaf of existing) leaf.detach();
 			return;
 		}
-		const leaf = this.app.workspace.getRightLeaf(false) ?? this.app.workspace.getLeaf('split');
+		await this.openPreview();
+	}
+
+	/**
+	 * Open the page preview in a pane of its own to the right of the note, never as a tab over another note.
+	 * From the footnote pane it goes beside the note's main pane, not beside the footnote strip.
+	 */
+	private async openPreview() {
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView)?.leaf ?? null;
+		const note = active === this.footnotePane && this.isOpen(this.footnoteMain) ? this.footnoteMain : active;
+		const leaf = note ? this.app.workspace.createLeafBySplit(note, 'vertical') : this.app.workspace.getRightLeaf(false) ?? this.app.workspace.getLeaf('split');
 		await leaf.setViewState({ type: PAGE_PREVIEW_VIEW, active: false });
 		await this.app.workspace.revealLeaf(leaf);
+		// Show the cursor's place in the pages as soon as they are drawn.
+		if (note) {
+			const cm = note.view instanceof MarkdownView ? cmOf(note.view.editor) : null;
+			if (cm) this.cursorMoved(cm);
+		}
 	}
 
 	// -----------------------------------------------------------------------------------------------------
@@ -794,9 +1048,9 @@ export default class Aglc4Plugin extends Plugin {
 	}
 
 	/** Whether the plugin works in the note at `path`, and its settings with the note's own properties. */
-	forPath(path: string | null): { enabled: boolean; settings: Aglc4Settings } {
+	forPath(path: string | null): { enabled: boolean; settings: Aglc4Settings; numbered: boolean } {
 		const fm = this.frontmatterOf(path);
-		return { enabled: noteEnabled(this.settings, path, fm), settings: noteSettings(this.settings, fm) };
+		return { enabled: noteEnabled(this.settings, path, fm), settings: noteSettings(this.settings, fm), numbered: headingsNumbered(fm) };
 	}
 
 	enabledFor(file: TFile | null): boolean {
@@ -819,18 +1073,17 @@ export default class Aglc4Plugin extends Plugin {
 			return (cache?.footnotes?.length ?? 0) > 0 && cache?.frontmatter?.[ON_PROPERTY] === undefined && !this.enabledFor(f);
 		});
 		if (notes.length === 0) return;
-		new ConfirmModal(
-			this.app,
-			'Mark your existing assignments?',
-			`${notes.length} ${notes.length === 1 ? 'note has' : 'notes have'} footnotes and would now be off. Mark ${notes.length === 1 ? 'it' : 'them'} as assignment notes (property "aglc" ticked) so AGLC4 stays on? You can turn any note off later with "Turn AGLC4 off for this note".`,
-			'Mark them',
-			() => {
-				void (async () => {
+		ask(this.app, {
+			title: 'Mark your existing assignments?',
+			message: `${notes.length} ${notes.length === 1 ? 'note has' : 'notes have'} footnotes and would now be off. Mark ${notes.length === 1 ? 'it' : 'them'} as assignment notes (property “aglc” ticked) so AGLC4 stays on? You can turn any note off later with “Turn AGLC4 off for this note”.`,
+			choices: {
+				text: 'Mark them',
+				run: async () => {
 					for (const f of notes) await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => { fm[ON_PROPERTY] = true; });
 					new Notice(`Marked ${notes.length} ${notes.length === 1 ? 'note' : 'notes'} as assignment notes.`);
-				})();
+				},
 			},
-		).open();
+		});
 	}
 
 	/** Create the example essay (never replacing a note) and open it. */
@@ -880,7 +1133,7 @@ export default class Aglc4Plugin extends Plugin {
 				fm[PROMPTS_PROPERTY] = set.custom ? set.name : set.id;
 				if (!this.enabledFor(file)) fm[ON_PROPERTY] = true;
 			}).then(() => {
-				if (set && !this.settings.paragraphPrompts) new Notice('Paragraph prompts are turned off in settings: turn on "Show paragraph prompts" to see them.', 8000);
+				if (set && !this.settings.paragraphPrompts) new Notice('Paragraph prompts are turned off in settings: turn on “Show paragraph prompts” to see them.', 8000);
 				else if (set) new Notice(`Paragraph prompts: ${set.name}. They show at an empty paragraph.`);
 			});
 		}).open();
@@ -904,6 +1157,22 @@ export default class Aglc4Plugin extends Plugin {
 		return at(n);
 	}
 
+	/** A new note from the AGLC4 assignment template, opened with the cursor under its first heading. */
+	private async newAssignment() {
+		const folder = this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '').path;
+		const path = this.newNotePath(folder === '/' ? '' : folder, 'Untitled assignment');
+		const title = path.slice(path.lastIndexOf('/') + 1, -3);
+		const template = assignmentTemplate().replace('{{title}}', title);
+		const cursor = template.indexOf('{{cursor}}');
+		const file = await this.app.vault.create(path, template.replace('{{cursor}}', ''));
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.openFile(file);
+		if (leaf.view instanceof MarkdownView && cursor >= 0) {
+			leaf.view.editor.setCursor(leaf.view.editor.offsetToPos(cursor));
+			leaf.view.editor.focus();
+		}
+	}
+
 	private async createFromOutline(set: PromptSet, title: string) {
 		const folder = this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '').path;
 		const text = outline(set, title);
@@ -918,7 +1187,7 @@ export default class Aglc4Plugin extends Plugin {
 			view.editor.setCursor(at);
 			view.editor.focus();
 		}
-		if (!this.settings.paragraphPrompts) new Notice('Paragraph prompts are turned off in settings: turn on "Show paragraph prompts" to see them.', 8000);
+		if (!this.settings.paragraphPrompts) new Notice('Paragraph prompts are turned off in settings: turn on “Show paragraph prompts” to see them.', 8000);
 	}
 
 	private copyPromptSet() {
@@ -928,7 +1197,7 @@ export default class Aglc4Plugin extends Plugin {
 				const n = name.trim();
 				if (!n) return;
 				if (this.promptSets().some((s) => s.name.toLowerCase() === n.toLowerCase())) {
-					new Notice(`There is already a prompt set called "${n}".`);
+					new Notice(`There is already a prompt set called “${n}”.`);
 					return;
 				}
 				void this.app.vault.create(this.newNotePath('', `Prompts - ${n}`), setToNote(set, n)).then((file) => this.app.workspace.getLeaf('tab').openFile(file));
@@ -953,8 +1222,25 @@ export default class Aglc4Plugin extends Plugin {
 		};
 	}
 
+	/**
+	 * A note's text and options as the pages show it (the preview and every export): its embedded notes set inline,
+	 * and the pictures it shows on lines of their own loaded.
+	 */
+	async forPages(file: TFile, markdown: string): Promise<{ markdown: string; options: ExportOptions }> {
+		const expanded = await expandEmbeds(this.app, markdown, file.path);
+		const pictures: Pictures = {};
+		for (const line of expanded.split('\n')) {
+			const path = pictureLine(line);
+			if (path && !(path in pictures)) {
+				const pic = await pagePicture(this.app, path);
+				if (pic) pictures[path] = pic;
+			}
+		}
+		return { markdown: expanded, options: { ...this.exportOptions(file), pictures } };
+	}
+
 	/** Where a note's export is written. */
-	exportPath(file: TFile, format: 'docx' | 'html'): string {
+	exportPath(file: TFile, format: ExportFormat): string {
 		const folder = this.settings.exportFolder || file.parent?.path || '';
 		return normalizePath(`${folder}/${file.basename}.${format}`);
 	}
@@ -977,7 +1263,7 @@ export default class Aglc4Plugin extends Plugin {
 		return !written || written.mtime !== stat.mtime || written.size !== stat.size;
 	}
 
-	private async exportFile(file: TFile, format: 'docx' | 'html') {
+	private async exportFile(file: TFile, format: ExportFormat) {
 		const folder = this.settings.exportFolder || file.parent?.path || '';
 		if (this.settings.exportFolder && !this.app.vault.getAbstractFileByPath(folder)) {
 			await this.app.vault.createFolder(folder);
@@ -999,8 +1285,10 @@ export default class Aglc4Plugin extends Plugin {
 		await this.writeExport(file, format, path);
 	}
 
-	private async writeExport(file: TFile, format: 'docx' | 'html', path: string) {
-		const markdown = await this.app.vault.cachedRead(file);
+	private async writeExport(file: TFile, format: ExportFormat, path: string) {
+		// The text as it is in an open editor, which may not be saved yet.
+		const open = this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === file);
+		const markdown = open ? open.editor.getValue() : await this.app.vault.cachedRead(file);
 		const analysis = analyseDocument(markdown, { disabled: new Set(this.settings.disabledRules), showInfo: false });
 		const errors = analysis.issues.filter((i) => i.severity === 'error').length;
 		try {
@@ -1008,13 +1296,14 @@ export default class Aglc4Plugin extends Plugin {
 			let warnings: string[] = [];
 			let data: string | ArrayBuffer;
 			if (format === 'docx') {
-				const r = await exportDocx(markdown, this.exportOptions(file));
+				const pages = await this.forPages(file, markdown);
+				const r = await exportDocx(pages.markdown, pages.options);
 				footnotes = r.footnotes;
 				warnings = r.warnings;
 				data = r.data;
 			} else {
-				const opts = this.exportOptions(file);
-				const r = exportHtml(markdown, { ...opts, title: opts.title ?? file.basename });
+				const pages = await this.forPages(file, markdown);
+				const r = exportHtml(pages.markdown, { ...pages.options, title: pages.options.title ?? file.basename });
 				footnotes = r.footnotes;
 				data = r.html;
 			}
@@ -1164,6 +1453,7 @@ export default class Aglc4Plugin extends Plugin {
 	async saveSettings() {
 		await this.saveData(this.settings);
 		this.updateStatusVisibility();
+		this.updatePreviewButton();
 		this.refreshEditors();
 		for (const leaf of this.app.workspace.getLeavesOfType(PAGE_PREVIEW_VIEW)) {
 			if (leaf.view instanceof PagePreviewView) leaf.view.rerender();
@@ -1173,7 +1463,7 @@ export default class Aglc4Plugin extends Plugin {
 	private async disableRule(rule: string) {
 		if (!this.settings.disabledRules.includes(rule)) this.settings.disabledRules.push(rule);
 		await this.saveSettings();
-		new Notice(`AGLC4 rule "${rule}" disabled. Re-enable it in the plugin settings.`);
+		new Notice(`AGLC4 rule “${rule}” disabled. Re-enable it in the plugin settings.`);
 	}
 
 	private refreshEditors() {

@@ -16,7 +16,9 @@ In the export:
 - a [bibliography](bibliography.md) follows on a new page, if you ask for one;
 - the font, sizes, line spacing, page numbers and title come from settings, or from the note's [own style](notes.md#a-notes-own-style);
 - each footnote reference gets its own footnote, so a footnote referenced twice is exported twice (and flagged in the editor);
-- comments (`%% … %%`) are left out.
+- an embedded note, section or block (`![[Note]]`, `![[Note#Heading]]`, `![[Note#^block]]`) on a line of its own is set inline, with its footnotes, as in the [page preview](page-preview.md); a picture on a line of its own is drawn at its own size, made smaller to fit the page; other embeds are left out;
+- comments (`%% … %%`) are left out;
+- characters a Word document cannot hold, which can come in with pasted text (control characters and the like), are left out, so Word always opens the file.
 
 The export is your note as written: problems are not fixed silently. If the note has AGLC4 errors, the export notice says how many.
 

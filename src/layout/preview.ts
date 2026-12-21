@@ -6,9 +6,10 @@
  * a window onto the full paragraph, so the browser wraps lines exactly as it did when measuring.
  */
 import { type ExportOptions, prepare } from '../export/docx';
-import { type Block, type Inline, type MdDocument, footnoteParagraphs, parseMarkdown } from '../export/markdown';
+import { type Block, type Inline, type MdDocument, footnoteParagraphs, parseMarkdown, taskBox } from '../export/markdown';
 import { CONTENT_HEIGHT, CONTENT_WIDTH, PAGE, type ParaStyle, type Styles, NUMBER_SPACE, cssFontFamily, keepFootnoteTogether, lineHeight, styles } from './metrics';
 import { type PBlock, type PNote, type Page, paginate } from './paginate';
+import { pictureSize } from '../export/pictures';
 
 const PX = 96 / 72;
 
@@ -156,8 +157,22 @@ class Builder {
 				case 'code': {
 					const el = this.para(this.st.body, indent + this.st.hanging);
 					el.addClass('aglc-pv-codeblock');
+					// As Word gets it: Courier New, its indentation kept (styles.css; the paragraph's own font is set inline,
+					// so the class's font is marked important).
 					b.v.split('\n').forEach((l, i) => { if (i > 0) el.createEl('br'); el.appendText(l); });
 					this.add(el, this.st.body);
+					break;
+				}
+				case 'image': {
+					// As Word draws it: centred, at its size on the page; kept whole on one page.
+					const pic = this.opts.pictures?.[b.path];
+					if (!pic) break;
+					const size = pictureSize(pic);
+					const el = createDiv({ cls: 'aglc-pv-picture' });
+					el.setCssProps({ '--aglc-pv-picture-gap': `${this.st.body.size / 2}pt` });
+					const img = el.createEl('img', { attr: { src: pic.url, alt: b.path } });
+					img.setCssStyles({ width: `${size.width}pt`, height: `${size.height}pt` });
+					this.blocks.push({ el, style: { ...this.st.body, keepLines: true }, lh: 0, atomic: true });
 					break;
 				}
 				case 'hr': {
@@ -176,7 +191,8 @@ class Builder {
 								// The marker hangs in the indent, as with Word's hanging indent.
 								const el = this.para(this.st.body, left);
 								const marker = el.createSpan({ cls: 'aglc-pv-marker' });
-								marker.setText(b.ordered ? listMarker(level, b.start + k) : ['•', '◦', '▪'][level % 3]!);
+								const task = b.tasks?.[k];
+								marker.setText(task != null ? taskBox(task) : b.ordered ? listMarker(level, b.start + k) : ['•', '◦', '▪'][level % 3]!);
 								marker.setCssStyles({ width: `${this.st.hanging}pt`, marginLeft: `-${this.st.hanging}pt` });
 								this.inline(blk.c, el, { italic: false, bold: false }, false);
 								this.add(el, this.st.body);
@@ -314,12 +330,24 @@ function refsIn(el: HTMLElement, top: number, lhPx: number): { line: number; not
 	return out;
 }
 
-/** A window showing lines [from, to) of a measured paragraph. */
-function slice(parent: HTMLElement, item: Item, from: number, to: number, top: number): void {
+/**
+ * A window showing lines [from, to) of a measured paragraph. `key` says which paragraph or footnote it shows
+ * (data-block or data-note), so a click can find its place in the note and the cursor can find the window.
+ */
+function slice(parent: HTMLElement, item: Item, from: number, to: number, top: number, key: { block: number } | { note: number }): void {
 	const clip = parent.createDiv({ cls: 'aglc-pv-clip' });
+	if ('block' in key) clip.dataset.block = String(key.block);
+	else clip.dataset.note = String(key.note);
 	clip.setCssStyles({ top: `${top}pt`, height: `${(to - from) * item.lh}pt` });
 	const inner = clip.appendChild(item.el.cloneNode(true) as HTMLElement);
 	inner.setCssStyles({ marginTop: `-${from * item.lh}pt` });
+}
+
+/** A paragraph's words as written in the note: without its heading number or footnote numbers. */
+export function blockWords(item: { el: HTMLElement }): string {
+	const copy = item.el.cloneNode(true) as HTMLElement;
+	copy.querySelectorAll('.aglc-pv-hnum, .aglc-pv-ref, .aglc-pv-marker').forEach((e) => e.remove());
+	return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
 export function renderPages(layout: PreviewLayout, parent: HTMLElement): void {
@@ -331,13 +359,13 @@ export function renderPages(layout: PreviewLayout, parent: HTMLElement): void {
 		const content = pageEl.createDiv({ cls: 'aglc-pv-content' });
 		content.setCssStyles({ left: `${PAGE.margin}pt`, top: `${PAGE.margin}pt`, width: `${CONTENT_WIDTH}pt`, height: `${CONTENT_HEIGHT}pt` });
 
-		for (const s of page.body) slice(content, blocks[s.block]!, s.from, s.to, s.y);
+		for (const s of page.body) slice(content, blocks[s.block]!, s.from, s.to, s.y, { block: s.block });
 
 		if (page.notes.length > 0) {
 			const areaTop = CONTENT_HEIGHT - page.notesHeight;
 			const rule = content.createDiv({ cls: 'aglc-pv-separator' });
 			rule.setCssStyles({ top: `${areaTop + st.separator / 2}pt` });
-			for (const n of page.notes) slice(content, notes[n.note]!, n.from, n.to, areaTop + st.separator + n.y);
+			for (const n of page.notes) slice(content, notes[n.note]!, n.from, n.to, areaTop + st.separator + n.y, { note: n.note });
 		}
 
 		if (options.pageNumbers) {

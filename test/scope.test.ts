@@ -33,13 +33,13 @@ describe('which notes the plugin works in', () => {
 
 describe("a note's own style", () => {
 	it('overrides the settings for that note only', () => {
-		const n = noteSettings(DEFAULT_SETTINGS, { 'aglc-headings': 'aglc', 'aglc-bibliography': true, 'aglc-line-spacing': 2, 'aglc-font': 'Garamond', 'aglc-font-size': '11.5' });
-		expect(n.headingScheme).toBe('aglc');
+		const n = noteSettings(DEFAULT_SETTINGS, { 'aglc-headings': 'plain', 'aglc-bibliography': true, 'aglc-line-spacing': 2, 'aglc-font': 'Garamond', 'aglc-font-size': '11.5' });
+		expect(n.headingScheme).toBe('plain');
 		expect(n.bibliography).toBe(true);
 		expect(n.lineSpacing).toBe(2);
 		expect(n.font).toBe('Garamond');
 		expect(n.fontSize).toBe(11.5);
-		expect(DEFAULT_SETTINGS.headingScheme).toBe('plain');
+		expect(DEFAULT_SETTINGS.headingScheme).toBe('aglc');
 	});
 	it('ignores values it does not understand, and notes without properties', () => {
 		const n = noteSettings(DEFAULT_SETTINGS, { 'aglc-headings': 'fancy', 'aglc-line-spacing': 3, 'aglc-font-size': 'big', 'aglc-bibliography': 'perhaps' });

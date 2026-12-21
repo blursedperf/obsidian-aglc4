@@ -8,15 +8,15 @@ As you write, the plugin checks every footnote against AGLC4 and underlines what
 - **Orange:** a warning: probably wrong, such as "section" written out, or a matter of style.
 - **Dotted blue:** a suggestion, such as prose that looks like an unfinished citation. Turn these off with **Show suggestions**.
 
-Hover an underline for the explanation and the AGLC4 rule number. Where the plugin knows the correction, the box has a **Fix** button. **Ignore this rule** turns the rule off everywhere (undo this under **Disabled rules** in [settings](settings.md)).
+Hover an underline for the explanation, the AGLC4 rule number and the rule's identifier (such as `cch-reference`), which you can look up in the [rules reference](rules.md). Where the plugin knows the correction, the box has a button that says what it will change, such as **Remove “,”** or **Fix: “¶81-161”**. **Ignore this rule** turns the rule off everywhere (undo this under **Disabled rules** in [settings](settings.md)).
 
 The footnote you are typing is not flagged as unfinished until you move on from it.
 
 ## Fixing problems
 
 - **Fix**, in the hover box, fixes one problem.
-- **Fix all automatically fixable problems** fixes every problem in the note that has a fix. It saves a [version](version-history.md) first, and Undo reverses it.
-- **List AGLC4 problems in this note**, or clicking the status bar, lists the problems with their lines; choose one to jump to it.
+- **Fix all fixable AGLC4 problems** fixes every problem in the note that has a fix. It saves a [version](version-history.md) first, and Undo reverses it.
+- **List AGLC4 problems**, or clicking the status bar, lists the problems with their lines; choose one to jump to it.
 
 Nothing is fixed without you asking: [export](export.md) writes your citations as they are, and the export notice says how many errors remain.
 
@@ -28,8 +28,8 @@ Each footnote is split into its sources (separated by `;`, or by a full stop whe
 
 | Source | Structure checked |
 | --- | --- |
-| Reported cases (r 2.1–2.2) | italic name; parties' names (`[No 2]` in square brackets, "R" for the Crown, `Pty Ltd`/`Ltd`/`Co`/`Inc`/`(in liq)`, `Commonwealth` and state names without "The"/"State of", `A-G` and `DPP`, `Re`, `Ex parte`, no "& Ors"); (year) or [year] to suit the series; volume; series; starting page or unique reference (`¶93-198`); pinpoints (page, paragraph, both, footnotes `n 6`/`nn 7–8`); judges (`(Kirby J, dissenting)`, `(Kitto J, Webb J agreeing at 591)`, `(Hudson AJ for the Court)`, `(Commissioner Buss)`); notes such as `(emphasis added)` and `(Court of Appeal)`; short title; the name may be omitted when it is in the text; no parallel citations |
-| Medium neutral citations (r 2.3.1) | [year], recognised court identifier, number, paragraph pinpoints |
+| Reported cases (r 2.1–2.2) | italic name; parties' names (`[No 2]` in square brackets, "R" for the Crown, `Pty Ltd`/`Ltd`/`Co`/`Inc`/`(in liq)`, `Commonwealth` and state names without "The"/"State of", `A-G` and `DPP`, `Re`, `Ex parte`, no "& Ors"); (year) or [year] to suit the series; volume; series; starting page (one page, not a range) or, in CCH series such as the *Aust Torts Reports*, *ATPR* and *FLC*, the unique reference with a paragraph mark and a hyphen (`(1992) Aust Torts Reports ¶81-161`); pinpoints (page, paragraph, both, footnotes `n 6`/`nn 7–8`); judges (`(Kirby J, dissenting)`, `(Kitto J, Webb J agreeing at 591)`, `(Hudson AJ for the Court)`, `(Commissioner Buss)`); notes such as `(emphasis added)` and `(Court of Appeal)`; short title; the name may be omitted when it is in the text; no parallel citations |
+| Medium neutral citations (r 2.3.1) | [year], recognised court identifier (including the Federal Circuit and Family Court's, such as `FedCFamC1F`), number, paragraph pinpoints after a comma |
 | Unreported cases and proceedings (r 2.3.2–2.3.3) | (court, judges, date) or (court, proceeding number, commenced date) |
 | Legislation (ch 3) | italic title with year (Bills not italicised), abbreviated jurisdiction, pinpoints (`s 5(1)`, `ss 92(1), (4)`, `pt 2 div 3`, `sch 1 item 3`, `reg 7.1.04`, `s 20-110`; no "and" before the last), definitions, short title; later references by short title with `(n X)`; the *Australian Constitution*; parallel Acts in order (Commonwealth, then alphabetical) |
 | Explanatory memoranda, statements and notes (r 3.7) | document, Bill (not italicised), jurisdiction, page and paragraph pinpoints |

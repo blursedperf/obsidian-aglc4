@@ -45,6 +45,9 @@ const MONTH = `(?:${MONTHS.join('|')})`;
 const SHORT_MONTHS: Record<string, string> = Object.fromEntries(MONTHS.map((m) => [m.slice(0, 3), m]));
 SHORT_MONTHS.Sept = 'September';
 
+/** AGLC4 signals for words used as signals that it does not use. */
+const SIGNAL_FOR: Record<string, string> = { Contra: 'But see', Compare: 'Cf', 'Eg,': 'See, eg,' };
+
 function latinFix(s: string): string {
 	return s.startsWith('et') ? 'et al' : s.replace(/\./g, '');
 }
@@ -66,13 +69,15 @@ const RULES: LintRule[] = [
 		ref: 'r 1.6.3',
 		fix: () => '–',
 		// A hyphen is right in tax-style section numbers ("s 20-110", r 3.1.4) and CCH references ("¶41-703").
-		skip: (m) => /(?:\b(?:ss?|regs?|rr?)\s|¶)\d+$/.test(m.input.slice(0, m.index + 1)),
+		// Inside one pair of brackets ("[3-5]"), para-span gives the whole fix.
+		skip: (m) => /(?:\b(?:ss?|regs?|rr?)\s|¶)\d+$/.test(m.input.slice(0, m.index + 1))
+			|| (/\[\d+$/.test(m.input.slice(0, m.index + 1)) && /^\d+\]/.test(m.input.slice(m.index + m[0].length))),
 	},
 	{
 		rule: 'span-digits',
 		re: /(?:^|[^\d.[\]\w/])(?<target>(\d+)–(\d+))(?![\d\]])/g,
 		severity: 'warning',
-		message: (m) => `Give only the digits needed in the second number of a span: "${m[2]}–${shortenSpan(m[2]!, m[3]!)}".`,
+		message: (m) => `Give only the digits needed in the second number of a span: “${m[2]}–${shortenSpan(m[2]!, m[3]!)}”.`,
 		ref: 'r 1.1.7',
 		fix: (m) => `${m[2]}–${shortenSpan(m[2]!, m[3]!)}`,
 		// Dates in the same month are given in full: "21–22 September" (r 1.11.4).
@@ -81,34 +86,85 @@ const RULES: LintRule[] = [
 	},
 	{
 		rule: 'para-span',
-		re: /\[(?<target>(\d+)–(\d+))\]/g,
+		re: /\[(?<target>(\d+)[–-](\d+))\]/g,
 		severity: 'error',
-		message: (m) => `Give each paragraph of a span in its own brackets: "[${m[2]}]–[${expandSpan(m[2]!, m[3]!)}]".`,
+		message: (m) => `Give each paragraph of a span in its own brackets: “[${m[2]}]–[${expandSpan(m[2]!, m[3]!)}]”.`,
 		ref: 'r 1.1.7',
 		fix: (m) => `${m[2]}]–[${expandSpan(m[2]!, m[3]!)}`,
 	},
 	{
 		rule: 'signal-unknown',
-		re: /^(?<target>Contra|Compare)\b/g,
+		re: /^(?<target>Contra\b|Compare\b|Eg,)/g,
 		severity: 'warning',
-		message: (m) => `"${m.groups!.target!}" is not an AGLC4 introductory signal: use ${m.groups!.target === 'Compare' ? '"Cf"' : '"But see"'}.`,
+		message: (m) => `“${m.groups!.target!.replace(/,$/, '')}” is not an AGLC4 introductory signal: use “${SIGNAL_FOR[m.groups!.target!]}”.`,
 		ref: 'r 1.2',
-		fix: (m) => (m.groups!.target === 'Compare' ? 'Cf' : 'But see'),
+		fix: (m) => SIGNAL_FOR[m.groups!.target!]!,
 	},
 	{
 		rule: 'initials',
 		// "H. L. A. Hart", "Ralph H. Folsom", "D. Appleton": initials take no full stops or spaces (r 1.6.1, 4.1.1).
 		re: /(?:^|[\s(,])(?<target>[A-Z]\.(?:\s?[A-Z]\.)*)\s(?=[A-Z][a-z])/g,
 		severity: 'warning',
-		message: 'Initials take no full stops or spaces ("HLA Hart").',
+		message: 'Initials take no full stops or spaces (“HLA Hart”).',
 		ref: 'r 1.6.1',
 		fix: (m) => m.groups!.target!.replace(/[.\s]/g, ''),
+	},
+	{
+		rule: 'comma-before-details',
+		// "*Mabo*, (1992)", "*Principles*, (Federation Press, 2018)", "'Title', (2004)", "*Mabo*, (n 3)".
+		re: /[*_'’](?<target>,)\s(?=[([]\d{4}[)\]]|\([^()\n]*\d{4}\)|\(n\s\d)/g,
+		severity: 'error',
+		message: 'No comma between a title and the brackets that follow it.',
+		ref: 'r 1.1.3',
+		fix: () => '',
+	},
+	{
+		rule: 'pinpoint-case',
+		// "(Cth) Pt 2", "sch 1 Pt 2": designators are lower case within a citation.
+		re: /(?:\)\s|\d\s)(?<target>Pts?|Divs?|Sub-divs?|Schs?|Chs?|Cls?|Regs?|Arts?|Items?|Paras?|Apps?)(?=\s[\dIVXLC]+[A-Z]?\b)/g,
+		severity: 'warning',
+		message: (m) => `Pinpoint designators are lower case in a citation: “${m.groups!.target!.toLowerCase()}”.`,
+		ref: 'r 3.1.4',
+		fix: (m) => m.groups!.target!.toLowerCase(),
+	},
+	{
+		rule: 'judge-title',
+		// "(Justice Brennan)" → "(Brennan J)" (r 2.4.1).
+		re: /\((?<target>(Chief\s)?Justice\s([A-Z][\p{L}’'-]+))(?=[),])/gu,
+		severity: 'warning',
+		message: (m) => `Give the judge's name and title: “${m[3]} ${m[2] ? 'CJ' : 'J'}”.`,
+		ref: 'r 2.4.1',
+		fix: (m) => `${m[3]} ${m[2] ? 'CJ' : 'J'}`,
+	},
+	{
+		rule: 'judge-stop',
+		// "(Brennan J.)": judicial titles take no full stop.
+		re: /[\p{Ll}’']\s(?<target>(?:CJ|ACJ|DCJ|JJA|JJ|JA|AJA|AJ|J|P|LJJ|LJ|MR)\.)(?=\)|,\s|\sand\s|\s\p{Ll})/gu,
+		severity: 'warning',
+		message: (m) => `“${m.groups!.target!.slice(0, -1)}” takes no full stop.`,
+		ref: 'r 2.4.1',
+		fix: (m) => m.groups!.target!.slice(0, -1),
+	},
+	{
+		rule: 'pinpoint-ff',
+		re: /\d(?<target>\s?ff\.?|\set\s(?:seq|sqq)\.?)(?=[\s,.;)]|$)/g,
+		severity: 'error',
+		message: 'Give the pages or paragraphs referred to as a span (“30–5”), not “ff” or “et seq”.',
+		ref: 'r 1.1.7',
+	},
+	{
+		rule: 'accessed-date',
+		re: new RegExp(`(?<target>,?\\s\\(?(?:last\\s)?(?:accessed|viewed|retrieved|visited)(?:\\son)?\\s\\d{1,2}\\s${MONTH}\\s\\d{4}\\)?)`, 'gi'),
+		severity: 'error',
+		message: 'AGLC4 does not give the date a web page was accessed: leave it out.',
+		ref: 'r 7.15',
+		fix: () => '',
 	},
 	{
 		rule: 'per-judge',
 		re: /\((?<target>per\s)(?=[A-Z])/g,
 		severity: 'error',
-		message: '"Per" is not used before a judicial officer\'s name.',
+		message: '“Per” is not used before a judicial officer\'s name.',
 		ref: 'r 2.4.1',
 		fix: () => '',
 	},
@@ -125,7 +181,7 @@ const RULES: LintRule[] = [
 		// "s5(1)" → "s 5(1)" (r 3.1.4)
 		re: /(?:^|[\s(])(?<target>(?:ss?|regs?|rr?|cls?|pts?|divs?|schs?|arts?)(?=\d))/g,
 		severity: 'warning',
-		message: 'Separate the pinpoint designation and number with a space: "s 5".',
+		message: 'Separate the pinpoint designation and number with a space: “s 5”.',
 		ref: 'r 3.1.4',
 		fix: (m) => `${m.groups!.target!} `,
 	},
@@ -134,7 +190,7 @@ const RULES: LintRule[] = [
 		// "s 2 (3)" → "s 2(3)" (r 3.1.4)
 		re: /\b(?:ss?|regs?|rr?|cls?)\s\d+[A-Z]*(?<target>\s)(?=\([0-9a-z]{1,4}\))/g,
 		severity: 'warning',
-		message: 'No space between a section number and its subsection: "s 2(3)".',
+		message: 'No space between a section number and its subsection: “s 2(3)”.',
 		ref: 'r 3.1.4',
 		fix: () => '',
 	},
@@ -175,7 +231,7 @@ const RULES: LintRule[] = [
 		// Words in the Macquarie Dictionary are not italicised (r 1.8.3).
 		re: /(?<target>[*_](?:et al|inter alia|prima facie|bona fide|ab initio|ad hoc|ad idem|amicus curiae|caveat emptor|de facto|de jure|ex gratia|ex parte|ex post facto|habeas corpus|laissez-faire|non est factum|obiter dictum|per se|quid pro quo|raison d’être|ratio decidendi|res ipsa loquitur|sui generis|terra nullius|ultra vires|vice versa|vis-a-vis)[*_])/g,
 		severity: 'warning',
-		message: (m) => `"${m.groups!.target!.slice(1, -1)}" is not italicised.`,
+		message: (m) => `“${m.groups!.target!.slice(1, -1)}” is not italicised.`,
 		ref: 'r 1.8.3',
 		fix: (m) => m.groups!.target!.slice(1, -1),
 	},
@@ -183,7 +239,7 @@ const RULES: LintRule[] = [
 		rule: 'latin-italic',
 		re: /(?:^|[^*_\w])(?<target>contra proferentem|ex ante|jus ad bellum|lex fori|ne bis in idem|quantum meruit|stare decisis)(?![*_\w])/g,
 		severity: 'warning',
-		message: (m) => `"${m.groups!.target!}" is italicised.`,
+		message: (m) => `“${m.groups!.target!}” is italicised.`,
 		ref: 'r 1.8.3',
 		fix: (m) => `*${m.groups!.target!}*`,
 		outsideTitles: true,
@@ -192,7 +248,7 @@ const RULES: LintRule[] = [
 		rule: 'signal-comma',
 		re: /^(?:See(?: also| especially| generally)?|Cf|But see|Contra)(?<target>,)\s(?!eg,)/g,
 		severity: 'warning',
-		message: 'An introductory signal is not followed by a comma (except "See, eg,").',
+		message: 'An introductory signal is not followed by a comma (except “See, eg,”).',
 		ref: 'r 1.2',
 		fix: () => '',
 	},
@@ -200,7 +256,7 @@ const RULES: LintRule[] = [
 		rule: 'page-abbrev',
 		re: /\s(?<target>pp?\.?\s)(?=\d)/g,
 		severity: 'error',
-		message: 'Page pinpoints are not preceded by "p" or "pp".',
+		message: 'Page pinpoints are not preceded by “p” or “pp”.',
 		ref: 'ch 2',
 		fix: () => '',
 	},
@@ -208,7 +264,7 @@ const RULES: LintRule[] = [
 		rule: 'at-pinpoint',
 		re: /[\d\])*_'’](?<target>,?\sat\s)(?=\d|\[)/g,
 		severity: 'error',
-		message: 'AGLC4 pinpoints follow a comma; "at" is not used.',
+		message: 'AGLC4 pinpoints follow a comma; “at” is not used.',
 		ref: 'ch 2',
 		fix: () => ', ',
 	},
@@ -216,7 +272,7 @@ const RULES: LintRule[] = [
 		rule: 'para-pinpoint',
 		re: /\s(?<target>(?:paras?|¶)\.?\s(\d+)(?:[–-](\d+))?)/g,
 		severity: 'warning',
-		message: 'Pinpoint paragraphs of judgments as [23], not "para 23".',
+		message: 'Pinpoint paragraphs of judgments as [23], not “para 23”.',
 		ref: 'ch 2',
 		fix: (m) => (m[3] ? `[${m[2]}]–[${m[3]}]` : `[${m[2]}]`),
 	},
@@ -224,7 +280,7 @@ const RULES: LintRule[] = [
 		rule: 'section-symbol',
 		re: /§§?\s?/g,
 		severity: 'error',
-		message: 'Use "s" (or "ss"), not "§".',
+		message: 'Use “s” (or “ss”), not “§”.',
 		ref: 'r 3.1.4',
 		fix: (m) => (m[0].startsWith('§§') ? 'ss ' : 's '),
 	},
@@ -233,7 +289,7 @@ const RULES: LintRule[] = [
 		// Not at the start of a sentence, where AGLC4 writes "Section" in full.
 		re: /(?:[^.!?\s]\s|[(])(?<target>(?:[Ss]ections?|[Ss]ecs?\.?|s\.|ss\.)\s?)(?=\d)/g,
 		severity: 'warning',
-		message: 'Abbreviate sections as "s" (one) or "ss" (several), without a full stop.',
+		message: 'Abbreviate sections as “s” (one) or “ss” (several), without a full stop.',
 		ref: 'r 3.1.4',
 		fix: (m) => (/s(?:ections|s\.)/.test(m.groups!.target!) ? 'ss ' : 's '),
 	},
@@ -241,7 +297,7 @@ const RULES: LintRule[] = [
 		rule: 'abbrev-stops',
 		re: /\b(?<target>(?:Pty|Ltd|Co|Inc|No|Nos|eg|ie|cf|vol|Vol|ch|pt|div|sch|reg|cl|art|ed|eds|edn|trans|Dr|Mr|Mrs|Ms|Messrs|Prof|Jr|Sr|Snr|Jnr)\.)(?=[\s,;)])/g,
 		severity: 'warning',
-		message: (m) => `"${m.groups!.target!.slice(0, -1)}" takes no full stop (AGLC4 abbreviations are unpunctuated).`,
+		message: (m) => `“${m.groups!.target!.slice(0, -1)}” takes no full stop (AGLC4 abbreviations are unpunctuated).`,
 		ref: 'Part I',
 		fix: (m) => m.groups!.target!.slice(0, -1),
 	},
@@ -249,7 +305,7 @@ const RULES: LintRule[] = [
 		rule: 'latin-abbrev',
 		re: /\b(?<target>e\.g\.|i\.e\.|viz\.|et\. al\.?)/g,
 		severity: 'error',
-		message: (m) => `Write "${latinFix(m.groups!.target!)}" without full stops.`,
+		message: (m) => `Write “${latinFix(m.groups!.target!)}” without full stops.`,
 		ref: 'Part I',
 		fix: (m) => latinFix(m.groups!.target!),
 	},
@@ -257,14 +313,14 @@ const RULES: LintRule[] = [
 		rule: 'not-aglc',
 		re: /\b(?<target>supra|infra|op\.? cit\.?|loc\.? cit\.?|[Ii]d\.)(?=[\s,.]|$)/g,
 		severity: 'error',
-		message: (m) => `"${m.groups!.target!}" is not used in AGLC4. Use "Ibid" for the preceding footnote, or a short reference with "(n X)".`,
+		message: (m) => `“${m.groups!.target!}” is not used in AGLC4. Use “Ibid” for the preceding footnote, or a short reference with “(n X)”.`,
 		ref: 'r 1.4',
 	},
 	{
 		rule: 'date-ordinal',
 		re: new RegExp(`\\b(?<target>(\\d{1,2})(?:st|nd|rd|th))(?=\\s(?:of\\s)?${MONTH})`, 'g'),
 		severity: 'error',
-		message: 'Dates are written "1 January 2020", without ordinals.',
+		message: 'Dates are written “1 January 2020”, without ordinals.',
 		ref: 'Part I',
 		fix: (m) => m[2]!,
 	},
@@ -272,7 +328,7 @@ const RULES: LintRule[] = [
 		rule: 'date-order',
 		re: new RegExp(`\\b(?<target>(${MONTH})\\s(\\d{1,2}),?\\s(\\d{4}))\\b`, 'g'),
 		severity: 'error',
-		message: 'Dates are written day month year: "1 January 2020".',
+		message: 'Dates are written day month year: “1 January 2020”.',
 		ref: 'Part I',
 		fix: (m) => `${m[3]} ${m[2]} ${m[4]}`,
 	},

@@ -42,8 +42,10 @@ const PAPER_A = /\b(?:Thesis|Paper|Report|Submission|Brief|Bulletin)\b/;
 function sectionOf(kind: SourceKind, text: string): SectionId | null {
 	switch (kind) {
 		case 'legislation-short':
-			// The Australian Constitution is cited in full without a year; other short titles point back.
-			return /^\*[^*]*\bConstitution\*(?:\s|$)/.test(text) ? 'C' : null;
+			// The Australian Constitution is cited in full without a year, and the Charter of the United Nations and the
+			// Statute of the International Court of Justice by their names alone (AGLC4 r 8.8); other short titles point back.
+			if (/^\*[^*]*\bConstitution\*(?:\s|$)/.test(text)) return 'C';
+			return /^\*(?:Charter of the United Nations|Statute of the International Court of Justice)\*(?:\s|$)/.test(text) ? 'D' : null;
 		case 'journal': case 'book': case 'chapter': case 'newspaper': case 'submission':
 			return 'A';
 		case 'paper':

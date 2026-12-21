@@ -7,7 +7,7 @@ import { noteEnabled, noteSettings } from '../src/scope';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { DEFAULT_EXPORT, exportDocx } from '../src/export/docx';
 import { exportHtml } from '../src/export/html';
-import { footnoteKeys, remapCrossReferences, scanFootnotes, tidyFootnotes } from '../src/footnotes';
+import { footnoteKeys, remapCrossReferences, scanFootnotes, tidyFootnotes, withoutFootnotes, renumberInPlace } from '../src/footnotes';
 import { atFinishedFootnote, referenceFor } from '../src/editor/context';
 
 const rules = (t: string) => analyseDocument(t).issues.map((i) => i.rule);
@@ -254,5 +254,49 @@ describe('one underline for one mistake', () => {
 	});
 	it('still reports text that the fix does not explain', () => {
 		expect(issuesOf('*Mabo v Queensland [No 2]* (1992) 175 CLR 1 at 45 zzz qqq.')).toContain('unexpected " at 45 zzz qqq"');
+	});
+});
+
+describe('word count without footnotes', () => {
+	const words = (t: string) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+	it('leaves out references, definitions with their continuation lines, and inline footnotes', () => {
+		const text = 'The High Court held so.[^1] Later cases agreed^[See *Wik* (1996).] in part.\n\n[^1]: *Mabo v Queensland [No 2]* (1992) 175 CLR 1.\n    A second line of the same footnote.\n';
+		const out = withoutFootnotes(text);
+		expect(out).not.toContain('Mabo');
+		expect(out).not.toContain('Wik');
+		expect(out).not.toContain('second line');
+		expect(words(out)).toBe(words('The High Court held so. Later cases agreed in part.'));
+	});
+	it('does not join the words either side of a reference', () => {
+		expect(words(withoutFootnotes('one[^1]two\n\n[^1]: Note.'))).toBe(2);
+	});
+	it('keeps code and text with no footnotes as they are', () => {
+		const text = 'Plain text with `[^1]` in code.\n';
+		expect(withoutFootnotes(text)).toBe(text);
+	});
+});
+
+describe('renumbering after a footnote number moves', () => {
+	const apply = (text: string) => {
+		const r = renumberInPlace(text);
+		if (!r) return text;
+		let out = text;
+		for (const c of r.changes.slice().reverse()) out = out.slice(0, c.from) + c.insert + out.slice(c.to);
+		return out;
+	};
+	it('relabels the references and puts the footnotes in the new order', () => {
+		const text = 'C first.[^3] A.[^1] B.[^2]\n\n[^1]: Alpha.\n[^2]: Beta.\n    More beta.\n[^3]: Gamma.\n';
+		expect(apply(text)).toBe('C first.[^1] A.[^2] B.[^3]\n\n[^1]: Gamma.\n[^2]: Alpha.\n[^3]: Beta.\n    More beta.\n');
+	});
+	it('leaves footnotes already in order alone', () => {
+		expect(renumberInPlace('A.[^1] B.[^2]\n\n[^1]: Alpha.\n[^2]: Beta.\n')).toBeNull();
+	});
+	it('leaves a note with a footnote in mid-move alone', () => {
+		// Cut, not yet pasted: footnote 3 has no reference.
+		expect(renumberInPlace('A.[^1] B.[^2]\n\n[^1]: Alpha.\n[^2]: Beta.\n[^3]: Gamma.\n')).toBeNull();
+	});
+	it('relabels footnotes written apart in place', () => {
+		const text = 'B.[^2]\n\n[^2]: Beta.\n\nA.[^1]\n\n[^1]: Alpha.\n';
+		expect(apply(text)).toBe('B.[^1]\n\n[^1]: Beta.\n\nA.[^2]\n\n[^2]: Alpha.\n');
 	});
 });

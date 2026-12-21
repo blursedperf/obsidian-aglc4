@@ -18,7 +18,7 @@ When you switch away from all notes, the plugin offers to mark the notes that al
 - Click **AGLC4 off** in the status bar to turn the note on.
 - Tick or untick the note's `aglc` property in the Properties panel.
 
-The `aglc` property always wins: a note with `aglc` unticked is off even with **All notes**, and a note with it ticked is on wherever it is. Imported Word documents and the example essay are marked automatically.
+The `aglc` property always wins: a note with `aglc` unticked is off even with **All notes**, and a note with it ticked is on wherever it is. The example essay is marked automatically, and so is an imported Word document you say is an assignment ([importing](import.md)).
 
 ## What "off" means
 
@@ -54,3 +54,7 @@ aglc-line-spacing: 2
 ```
 
 A value the plugin does not understand (such as `aglc-line-spacing: 3`) is ignored, and the setting is used instead.
+
+## The AGLC4 assignment template
+
+**New AGLC4 assignment** creates a note with every one of these properties, set to the plugin's defaults with AGLC4 headings, and a comment beside each listing the values it takes. The note starts with its title as a heading and an Introduction and Conclusion. **Make this note an AGLC4 assignment** adds the same properties to the note open (a property it already has keeps its value). Change the values you want for that assignment, and delete the lines you would rather leave to the settings.

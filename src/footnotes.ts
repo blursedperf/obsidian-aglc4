@@ -245,6 +245,59 @@ function essentials(text: string): { body: string; notes: string[] } {
  * labels and where the definitions are), and the text of every footnote. Checked before tidied text
  * replaces a note, so that a fault can never lose writing.
  */
+/**
+ * The edits that renumber a note's footnotes 1, 2, 3 … in reading order where they stand, after a footnote
+ * number was moved: each reference and definition is relabelled in place, and definitions written together
+ * (at the bottom, as usual) are put in the new order. Inline footnotes are left as they are and not counted,
+ * as tidyFootnotes counts them when it does not convert them. Null when the numbers are already in order, or
+ * the note has a footnote in mid-edit (a reference without its footnote, or a footnote without a reference).
+ */
+export function renumberInPlace(text: string): { changes: { from: number; to: number; insert: string }[]; relabelled: Map<string, string> } | null {
+	const scan = scanFootnotes(text);
+	const labelled = scan.notes.filter((n) => n.label !== null);
+	if (labelled.some((n) => !n.def) || scan.defs.some((d) => !labelled.some((n) => n.def === d))) return null;
+	const relabelled = new Map<string, string>();
+	labelled.forEach((n, i) => { if (n.label !== String(i + 1)) relabelled.set(n.label!, String(i + 1)); });
+	const defs = scan.defs.slice().sort((a, b) => a.from - b.from);
+	const newLabel = (label: string) => relabelled.get(label) ?? label;
+	const inOrder = defs.every((d, i) => i === 0 || Number(newLabel(d.label)) > Number(newLabel(defs[i - 1]!.label)));
+	if (relabelled.size === 0 && inOrder) return null;
+
+	const changes: { from: number; to: number; insert: string }[] = [];
+	for (const n of labelled) {
+		for (const r of n.refs) if (relabelled.has(r.label)) changes.push({ from: r.from, to: r.to, insert: `[^${relabelled.get(r.label)!}]` });
+	}
+	const defText = (d: FootnoteDef) => `[^${newLabel(d.label)}]:${text.slice(d.from + d.label.length + 4, d.to)}`;
+	const gaps = defs.slice(1).map((d, i) => text.slice(defs[i]!.to, d.from));
+	if (!inOrder && defs.length > 1 && gaps.every((g) => /^\s*$/.test(g))) {
+		// Written together: put them in the new order, with the same space between them.
+		const sorted = defs.slice().sort((a, b) => Number(newLabel(a.label)) - Number(newLabel(b.label)));
+		const sep = gaps.every((g) => g === gaps[0]) ? gaps[0]! : '\n';
+		changes.push({ from: defs[0]!.from, to: defs[defs.length - 1]!.to, insert: sorted.map(defText).join(sep) });
+	} else {
+		for (const d of defs) if (relabelled.has(d.label)) changes.push({ from: d.from, to: d.from + d.label.length + 4, insert: `[^${newLabel(d.label)}]:` });
+	}
+	return { changes: changes.sort((a, b) => a.from - b.from), relabelled };
+}
+
+/**
+ * `text` without its footnotes, for a word count that leaves them out: every reference ([^1]), every definition
+ * ([^1]: … with its continuation lines) and every inline footnote (^[…]) is taken out. Code and comments stay.
+ */
+export function withoutFootnotes(text: string): string {
+	const scan = scanFootnotes(text);
+	const cuts = [...scan.refs, ...scan.defs, ...scan.inlines].map((r) => [r.from, r.to] as const).sort((a, b) => a[0] - b[0]);
+	let out = '';
+	let at = 0;
+	for (const [from, to] of cuts) {
+		if (to <= at) continue;
+		// A space where a cut was, so the words either side are not joined into one.
+		if (from > at) out += `${text.slice(at, from)} `;
+		at = Math.max(at, to);
+	}
+	return out + text.slice(at);
+}
+
 export function preservesContent(before: string, after: string): boolean {
 	const a = essentials(before);
 	const b = essentials(after);

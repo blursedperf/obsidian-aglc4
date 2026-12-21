@@ -54,7 +54,7 @@ Each has a command, so you can give them hotkeys in **Settings → Hotkeys**:
 
 - **Paragraph guide: next sentence** and **Paragraph guide: previous sentence**;
 - **Paragraph guide: another kind of sentence**;
-- **Paragraph guide: next paragraph guide** and **Paragraph guide: previous paragraph guide**.
+- **Paragraph guide: next paragraph** and **Paragraph guide: previous paragraph**.
 
 For example, Alt+↓ and Alt+↑ for the sentences, Alt+→ for another kind of sentence, and Alt+Shift+→ and Alt+Shift+← for the paragraph guides.
 
@@ -64,8 +64,8 @@ To see less, set **Guide shows** to **The current sentence** in [settings](setti
 
 Prompts show only in notes you choose, so nothing changes in your other notes.
 
-- **For an existing note:** run **Choose paragraph prompts for this note** and pick a kind of essay or answer. This sets the note's property `aglc-prompts` (for example `aglc-prompts: irac`). Choose **No prompts** to remove it.
-- **For a new note:** run **New legal essay or problem answer**, pick the kind, and give it a title. The note is created with its outline as plain headings, and the cursor under the first heading, where the first prompt shows. Rename or delete any heading you don't need.
+- **For an existing note:** run **Choose paragraph prompts** and pick a kind of essay or answer. This sets the note's property `aglc-prompts` (for example `aglc-prompts: irac`). Choose **No prompts** to remove it.
+- **For a new note:** run **New essay or problem answer**, pick the kind, and give it a title. The note is created with its outline as plain headings, and the cursor under the first heading, where the first prompt shows. Rename or delete any heading you don't need.
 
 **Show paragraph prompts** in [settings](settings.md) hides the guide in every note at once, without changing the notes.
 
@@ -101,7 +101,7 @@ The guide follows where you are in the note:
 
 To follow your subject's or lecturer's structure, make your own set:
 
-1. Run **Copy a prompt set to edit as your own**, pick the set closest to what you need, and name it. A note called `Prompts - <name>` opens, with every section and prompt of the set.
+1. Run **Copy a prompt set to edit**, pick the set closest to what you need, and name it. A note called `Prompts - <name>` opens, with every section and prompt of the set.
 2. Edit it. Each `##` heading is a section. Each list item is the guide for one paragraph of the section (the first, second, … paragraph; the last repeats), and the items indented under it are its sentences, in order:
 
    ```markdown
@@ -136,7 +136,7 @@ To follow your subject's or lecturer's structure, make your own set:
    - **Alternatives** lists the other kinds of sentence that **⟳** cycles through, one list item each. Without it, a set uses the usual ones for an essay or a problem answer.
    - `aglc-prompt-kind` is `essay` or `problem`.
    - Sets made with 1.11.0 still work: their list items become paragraph guides without sentences.
-3. Use it: run **Choose paragraph prompts for this note** or **New legal essay or problem answer**: your set is listed with the built-in ones. Its property value is its name, for example `aglc-prompts: "Contracts IPAC"`.
+3. Use it: run **Choose paragraph prompts** or **New essay or problem answer**: your set is listed with the built-in ones. Its property value is its name, for example `aglc-prompts: "Contracts IPAC"`.
 
 Changes to the set's note apply as soon as you save. A set can live in any folder. Text other than headings and list items is ignored, so you can keep notes about the set in it.
 
